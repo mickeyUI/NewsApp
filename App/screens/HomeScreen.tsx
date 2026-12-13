@@ -1,41 +1,38 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
   FlatList,
   ActivityIndicator,
-  StyleSheet,
   Pressable,
-  Image,
-  ScrollView,
+  StyleSheet,
   ImageBackground,
 } from "react-native";
-import {
-  getFirestore,
-  collection,
-  getDocs,
-} from "@react-native-firebase/firestore";
-import { LinearGradient } from "expo-linear-gradient";
 import { useNavigation } from "@react-navigation/native";
-import { getFromStorage } from "../hooks/fireStoreOperations";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Post } from "../config/types";
-import {
-  pullFeed,
-  lastDoc,
-  incrementViewsForPosts,
-} from "../hooks/fireStoreOperations";
-import { Eye, BookOpen, Rss } from "lucide-react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { pullFeed, incrementViewsForPosts } from "../hooks/fireStoreOperations";
 import { getContext } from "../hooks/context";
+import PostCard from "../components/PostCard";
+import {
+  useFonts,
+  Manrope_600SemiBold,
+  Manrope_800ExtraBold,
+} from "@expo-google-fonts/manrope";
 
 export default function HomeScreen() {
+  const [fontsLoaded, fontError] = useFonts({
+    Manrope_600SemiBold,
+    Manrope_800ExtraBold,
+  });
   const [products, setProducts] = useState<any[]>([]);
   const [queue, setQueue] = useState<any[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [breakingNews, setBreakingNews] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
+  const loadingMoreRef = useRef(false);
+  const refreshingRef = useRef(false);
   const navigation = useNavigation<any>();
 
   const { pendingPostId, setPendingPostId } = getContext();
@@ -44,34 +41,37 @@ export default function HomeScreen() {
     setPendingPostId(null);
   }
 
-  useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        const rankedPosts = await pullFeed(50);
+  const fetchInitial = useCallback(async () => {
+    setLoading(true);
+    setFeedError(null);
 
-        const firstFive = rankedPosts.slice(0, 5);
+    try {
+      const rankedPosts = await pullFeed(50, { reset: true });
 
-        setProducts(firstFive);
-        setQueue(rankedPosts.slice(5));
+      const firstFive = rankedPosts.slice(0, 5);
 
-        await incrementViewsForPosts(firstFive);
-        // i'm gonna add this later after finishing he core stuff
-        // const breakingNewsData: any = loadedProducts.filter( post => post?.isBreaking == true);
-        // setBreakingNews(breakingNewsData);
-      } catch (error: any) {
-        console.error("Native Firestore Error: ", error);
-      } finally {
-        console.log("recived");
-        setLoading(false);
-      }
-    };
+      setProducts(firstFive);
+      setQueue(rankedPosts.slice(5));
 
-    fetchProducts();
+      // don't let storage bookkeeping hold the screen hostage
+      void incrementViewsForPosts(firstFive);
+    } catch (error: any) {
+      console.error("Native Firestore Error: ", error);
+      const code = error?.code ? ` (${error.code})` : "";
+      setFeedError(`Couldn't load the feed${code}.`);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const loadMore = async () => {
-    if (loadingMore) return;
+  useEffect(() => {
+    fetchInitial();
+  }, [fetchInitial]);
 
+  const loadMore = async () => {
+    if (loadingMoreRef.current || refreshingRef.current) return;
+
+    loadingMoreRef.current = true;
     setLoadingMore(true);
 
     try {
@@ -102,102 +102,46 @@ export default function HomeScreen() {
     } catch (err) {
       console.error("Failed to load more posts:", err);
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
   };
 
-  type IMGG = {
-    url: string;
-  };
-  const IMGG = ({ url }: IMGG) => {
-    if (!url) {
-      return;
+  const handleRefresh = async () => {
+    if (refreshingRef.current || loadingMoreRef.current) return;
+
+    refreshingRef.current = true;
+    setRefreshing(true);
+
+    try {
+      // Start over from the newest post and include posts the user already
+      // saw, otherwise a refresh would skip the whole visible feed.
+      const rankedPosts = await pullFeed(50, {
+        reset: true,
+        ignoreViewed: true,
+      });
+
+      const firstFive = rankedPosts.slice(0, 5);
+
+      setProducts(firstFive);
+      setQueue(rankedPosts.slice(5));
+
+      void incrementViewsForPosts(firstFive);
+    } catch (err) {
+      console.error("Failed to refresh feed:", err);
+    } finally {
+      refreshingRef.current = false;
+      setRefreshing(false);
     }
-    return (
-      <Image source={{ uri: url }} resizeMode="cover" style={{ height: 200 }} />
-    );
-  };
-  // formatting date
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-
-    return new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium", // Options: 'short', 'medium', 'long', 'full'
-      timeStyle: "short", // Options: 'short', 'medium'
-    }).format(date);
   };
 
-  // Usage output: "Jul 17, 2026, 6:15 PM"
-
-  const Posts = ({ post }: { post: any }) => {
-    return (
-      <View style={Styles.PostContainer}>
-        <Pressable
-          onPress={() => {
-            navigation.navigate("PostView", { postId: post.id });
-          }}
-        >
-          <IMGG url={post.headerImage} />
-
-          <View style={Styles.textContainer}>
-            <Text style={{ fontSize: 13, fontWeight: "bold" }}>
-              {post.summarizedText}
-            </Text>
-            <View style={{ height: 35 }}>
-              <Text numberOfLines={2} style={{ fontSize: 11 }}>
-                {post.originalText}
-              </Text>
-            </View>
-          </View>
-
-          <View
-            style={{
-              flexDirection: "row",
-              width: "100%",
-              justifyContent: "flex-start",
-              gap: 10,
-              paddingHorizontal: 10,
-            }}
-          >
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              <Eye color="gray" size={15} strokeWidth={2} />
-              <Text style={{ color: "gray", fontSize: 10 }}>{post.views}</Text>
-            </View>
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              <BookOpen color="gray" size={15} strokeWidth={2} />
-              <Text style={{ color: "gray", fontSize: 10 }}>{post.read}</Text>
-            </View>
-            {post.channelSource != "unknown" ? (
-              <View style={{ flexDirection: "row", gap: 5 }}>
-                <Rss color="gray" size={15} strokeWidth={2} />
-                <Text style={{ color: "gray", fontSize: 10 }}>
-                  {post.channelSource}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View
-            style={{
-              flex: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              padding: 10,
-            }}
-          >
-            <Text style={Styles.metaData}>{post.channelUsername}</Text>
-            <Text style={Styles.metaData}>{formatDate(post.scrapedAt)}</Text>
-          </View>
-          {/* for debuging */}
-          {/* <Text>{post.category || "none"}</Text>
-          <Text>impo:{post.importance || "none"}</Text>
-          <Text>score: {post.score}</Text> */}
-        </Pressable>
-      </View>
-    );
-  };
+  // header date, e.g. "Sunday, December 13"
+  const formatToday = () =>
+    new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+    }).format(new Date());
 
   const BreakingNewsCards = ({ content }: { content: any }) => {
     if (!content) {
@@ -224,7 +168,7 @@ export default function HomeScreen() {
     );
   };
 
-  if (loading) {
+  if (loading || (!fontsLoaded && !fontError)) {
     return (
       <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
         <ActivityIndicator size="large" />
@@ -246,23 +190,44 @@ export default function HomeScreen() {
             style={{ paddingHorizontal: 10, paddingTop: 20, paddingBottom: 20 }}
           >
             <BreakingNewsCards content={breakingNews[0]} />
-            <Text
-              style={{
-                color: "#250e5e",
-                fontSize: 35,
-                fontWeight: "bold",
-                fontFamily: "",
-              }}
-            >
+            <Text style={Styles.date}>{formatToday()}</Text>
+            <Text style={Styles.feedTitle} numberOfLines={1}>
               Todays News
             </Text>
           </View>
         }
         data={products}
-        renderItem={({ item }) => <Posts post={item} />}
+        renderItem={({ item }) => (
+          <PostCard
+            post={item}
+            onPress={() =>
+              navigation.navigate("PostView", { postId: item.id })
+            }
+          />
+        )}
+        ListFooterComponent={
+          loadingMore ? (
+            <ActivityIndicator style={{ marginVertical: 16 }} />
+          ) : null
+        }
+        ListEmptyComponent={
+          <View style={Styles.emptyState}>
+            <Text style={Styles.emptyTitle}>{feedError ?? "No news yet"}</Text>
+            <Text style={Styles.emptyText}>
+              {feedError
+                ? "Check your connection and try again."
+                : "Published posts will show up here."}
+            </Text>
+            {feedError ? (
+              <Pressable onPress={fetchInitial} style={Styles.retryBtn}>
+                <Text style={Styles.retryText}>Retry</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        }
         keyExtractor={(item) => item.id}
-        refreshing={false}
-        onRefresh={pullFeed}
+        refreshing={refreshing}
+        onRefresh={handleRefresh}
         onEndReached={loadMore}
         onEndReachedThreshold={0.2}
       />
@@ -275,24 +240,50 @@ const Styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#1a191911",
   },
-  PostContainer: {
-    flex: 1,
-    backgroundColor: "#ffff",
-    margin: 10,
-    borderRadius: 10,
-    overflow: "hidden",
-    shadowColor: "black",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 14,
+  emptyState: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+    paddingVertical: 48,
+    gap: 8,
   },
-  textContainer: {
-    flex: 1,
-    padding: 10,
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1a1a1a",
+    textAlign: "center",
   },
-  metaData: {
-    color: "gray",
-    fontSize: 10,
+  emptyText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#8a8794",
+    textAlign: "center",
+  },
+  retryBtn: {
+    marginTop: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#eeeaf6",
+  },
+  retryText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#250e5e",
+  },
+  date: {
+    fontFamily: "Manrope_600SemiBold",
+    fontSize: 11,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    color: "#8a8794",
+    marginBottom: 2,
+  },
+  feedTitle: {
+    fontFamily: "Manrope_800ExtraBold",
+    fontSize: 34,
+    lineHeight: 40,
+    letterSpacing: -1,
+    color: "#250e5e",
   },
 });

@@ -1,215 +1,508 @@
-import { StatusBar } from "expo-status-bar";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  StyleSheet,
-  View,
-  ScrollView,
-  TextInput,
-  Pressable,
-  Keyboard,
   ActivityIndicator,
-  Image,
-  Text,
   FlatList,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Search, X, Eye, BookOpen, Rss } from "lucide-react-native";
-import { search } from "../hooks/fireStoreOperations";
 import { useNavigation } from "@react-navigation/native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Clock, Inbox, RotateCw, Search, Trash2, X } from "lucide-react-native";
+import { useFonts, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
+import {
+  loadLatestPosts,
+  loadSearchCorpus,
+  searchPosts,
+} from "../hooks/fireStoreOperations";
+import PostCard from "../components/PostCard";
+
+const RECENT_KEY = "recentSearches";
+const MIN_QUERY_LENGTH = 2;
+const DEBOUNCE_MS = 300;
+const IDLE_LATEST_COUNT = 12;
+const MAX_RECENT = 8;
+const RESULTS_PAGE_SIZE = 15;
+
+const CATEGORIES = [
+  "All",
+  "Politics",
+  "Business",
+  "Sports",
+  "Health",
+  "Entertainment",
+  "International",
+  "Technology",
+  "Religion",
+  "Neutral",
+];
 
 export default function SearchScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<any>();
+  useFonts({ Manrope_800ExtraBold });
+
   const [query, setQuery] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [searchResults, setSearchResults] = useState<any>([]);
+  const [results, setResults] = useState<any[]>([]);
+  const [latestPosts, setLatestPosts] = useState<any[]>([]);
+  const [category, setCategory] = useState("All");
+  const [recent, setRecent] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [latestLoading, setLatestLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(RESULTS_PAGE_SIZE);
 
-  const handleSearch = async () => {
-    // Prevent empty queries or submitting while already loading
-    if (!query.trim() || isLoading) return;
+  const requestRef = useRef(0);
+  const trimmedQuery = query.trim();
+  const isTyping = trimmedQuery.length > 0;
+  const isSearching = trimmedQuery.length >= MIN_QUERY_LENGTH;
 
-    Keyboard.dismiss();
-    setIsLoading(true);
+  // The idle screen only needs a small page of recent posts; the full corpus
+  // (every published post) is loaded lazily on the first actual search.
+  const loadLatest = useCallback(async () => {
+    setLatestLoading(true);
+    try {
+      const posts = await loadLatestPosts(IDLE_LATEST_COUNT);
+      setLatestPosts(posts);
+      setError(null);
+    } catch (err: any) {
+      console.error("Failed to load the latest news:", err);
+      const code = err?.code ? ` (${err.code})` : "";
+      setError(`Couldn't load the latest news${code}. Pull down to retry.`);
+    } finally {
+      setLatestLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLatest();
+
+    (async () => {
+      const stored = await AsyncStorage.getItem(RECENT_KEY);
+      if (!stored) return;
+      try {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          setRecent(parsed.filter((item) => typeof item === "string"));
+        }
+      } catch (err) {
+        console.warn("Couldn't read recent searches:", err);
+      }
+    })();
+  }, [loadLatest]);
+
+  const runSearch = useCallback(async (value: string) => {
+    const requestId = ++requestRef.current;
+    setLoading(true);
 
     try {
-      const results: any = await search(query);
-      setSearchResults(results);
-    } catch (error) {
-      console.error("Search failed:", error);
+      const found = await searchPosts(value);
+      if (requestRef.current !== requestId) return;
+      setResults(found);
+      setError(null);
+    } catch (err: any) {
+      console.error("Search failed:", err);
+      if (requestRef.current !== requestId) return;
+      const code = err?.code ? ` (${err.code})` : "";
+      setError(`Search failed${code}. Pull down to retry.`);
     } finally {
-      setIsLoading(false);
+      if (requestRef.current === requestId) setLoading(false);
     }
-  };
+  }, []);
 
-  type IMGG = {
-    url: string;
-  };
-  const IMGG = ({ url }: IMGG) => {
-    if (!url) {
+  // debounced search-as-you-type
+  useEffect(() => {
+    if (trimmedQuery.length < MIN_QUERY_LENGTH) {
+      requestRef.current += 1;
+      setResults([]);
+      setLoading(false);
       return;
     }
-    return (
-      <Image source={{ uri: url }} resizeMode="cover" style={{ height: 200 }} />
+
+    setLoading(true);
+    const timer = setTimeout(() => runSearch(trimmedQuery), DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [trimmedQuery, runSearch]);
+
+  const rememberSearch = useCallback((value: string) => {
+    const clean = value.trim();
+    if (!clean) return;
+
+    setRecent((previous) => {
+      const next = [
+        clean,
+        ...previous.filter(
+          (item) => item.toLowerCase() !== clean.toLowerCase(),
+        ),
+      ].slice(0, MAX_RECENT);
+      void AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const submitSearch = () => {
+    if (!isSearching) return;
+    Keyboard.dismiss();
+    rememberSearch(trimmedQuery);
+    runSearch(trimmedQuery);
+  };
+
+  const clearQuery = () => {
+    requestRef.current += 1;
+    setQuery("");
+    setResults([]);
+    setLoading(false);
+    setError(null);
+  };
+
+  const openPost = (post: any) => {
+    if (isSearching) rememberSearch(trimmedQuery);
+    navigation.navigate("PostView", { postId: post.id });
+  };
+
+  const clearRecent = () => {
+    setRecent([]);
+    void AsyncStorage.removeItem(RECENT_KEY);
+  };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    try {
+      if (isSearching) {
+        await loadSearchCorpus(true);
+        await runSearch(trimmedQuery);
+      } else {
+        await loadLatest();
+      }
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const filteredResults = useMemo(
+    () =>
+      category === "All"
+        ? results
+        : results.filter((post) => post.category === category),
+    [results, category],
+  );
+
+  const latest = useMemo(
+    () =>
+      category === "All"
+        ? latestPosts
+        : latestPosts.filter((post) => post.category === category),
+    [latestPosts, category],
+  );
+
+  // Reset pagination whenever the query, filter or result set changes.
+  useEffect(() => {
+    setVisibleCount(RESULTS_PAGE_SIZE);
+  }, [trimmedQuery, category, results]);
+
+  const visibleResults = useMemo(
+    () => filteredResults.slice(0, visibleCount),
+    [filteredResults, visibleCount],
+  );
+
+  const hasMoreResults = visibleResults.length < filteredResults.length;
+
+  const loadMoreResults = () => {
+    if (!isTyping || !hasMoreResults) return;
+    setVisibleCount((count) =>
+      Math.min(count + RESULTS_PAGE_SIZE, filteredResults.length),
     );
   };
-  // formatting date
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
 
-    return new Intl.DateTimeFormat("en-US", {
-      dateStyle: "medium", // Options: 'short', 'medium', 'long', 'full'
-      timeStyle: "short", // Options: 'short', 'medium'
-    }).format(date);
-  };
+  const data = isTyping ? visibleResults : latest;
 
-  const Posts = ({ post }: { post: any }) => {
-    return (
-      <View style={styles.PostContainer}>
-        <Pressable
-          onPress={() => {
-            navigation.navigate("PostView", { postId: post.id });
-          }}
-        >
-          <IMGG url={post.headerImage} />
-
-          <View style={styles.textContainer}>
-            <Text style={{ fontSize: 13, fontWeight: "bold" }}>
-              {post.summarizedText}
-            </Text>
-            <View style={{ height: 35 }}>
-              <Text numberOfLines={2} style={{ fontSize: 11 }}>
-                {post.originalText}
-              </Text>
-            </View>
+  const listHeader = isTyping ? (
+    <View style={styles.resultsHeader}>
+      <Text style={styles.resultsCount}>
+        {!isSearching
+          ? "Keep typing…"
+          : loading
+            ? "Searching…"
+            : `${filteredResults.length} ${
+                filteredResults.length === 1 ? "result" : "results"
+              }`}
+      </Text>
+      <Text style={styles.resultsFor} numberOfLines={1}>
+        for “{trimmedQuery}”
+        {category === "All" ? "" : ` in ${category}`}
+      </Text>
+    </View>
+  ) : (
+    <View>
+      {recent.length > 0 ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Text style={styles.sectionTitle}>Recent searches</Text>
+            <Pressable
+              onPress={clearRecent}
+              hitSlop={10}
+              style={styles.clearRecent}
+            >
+              <Trash2 color="#8a8794" size={13} />
+              <Text style={styles.clearRecentText}>Clear</Text>
+            </Pressable>
           </View>
 
-          <View
-            style={{
-              flexDirection: "row",
-              width: "100%",
-              justifyContent: "flex-start",
-              gap: 10,
-              paddingHorizontal: 10,
-            }}
-          >
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              <Eye color="gray" size={15} strokeWidth={2} />
-              <Text style={{ color: "gray", fontSize: 10 }}>{post.views}</Text>
-            </View>
-            <View style={{ flexDirection: "row", gap: 5 }}>
-              <BookOpen color="gray" size={15} strokeWidth={2} />
-              <Text style={{ color: "gray", fontSize: 10 }}>{post.read}</Text>
-            </View>
-            {post.channelSource != "unknown" ? (
-              <View style={{ flexDirection: "row", gap: 5 }}>
-                <Rss color="gray" size={15} strokeWidth={2} />
-                <Text style={{ color: "gray", fontSize: 10 }}>
-                  {post.channelSource}
+          <View style={styles.recentWrap}>
+            {recent.map((item) => (
+              <Pressable
+                key={item}
+                onPress={() => {
+                  setQuery(item);
+                  rememberSearch(item);
+                  Keyboard.dismiss();
+                }}
+                style={({ pressed }) => [
+                  styles.recentChip,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Clock color="#8a8794" size={12} />
+                <Text style={styles.recentChipText} numberOfLines={1}>
+                  {item}
                 </Text>
-              </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      <View style={[styles.sectionHead, styles.latestHead]}>
+        <Text style={styles.sectionTitle}>
+          {category === "All" ? "Latest news" : `Latest in ${category}`}
+        </Text>
+      </View>
+    </View>
+  );
+
+  const listEmpty = (() => {
+    if (isTyping) {
+      if (!isSearching) {
+        return (
+          <View style={styles.state}>
+            <Search color="#b9b6c2" size={34} />
+            <Text style={styles.stateTitle}>Keep typing to search</Text>
+            <Text style={styles.stateText}>
+              Enter at least {MIN_QUERY_LENGTH} characters — a name, topic or
+              source.
+            </Text>
+          </View>
+        );
+      }
+      if (loading) {
+        return (
+          <View style={styles.state}>
+            <ActivityIndicator size="small" color="#250e5e" />
+          </View>
+        );
+      }
+      if (error) {
+        return (
+          <View style={styles.state}>
+            <Inbox color="#b9b6c2" size={34} />
+            <Text style={styles.stateTitle}>Something went wrong</Text>
+            <Text style={styles.stateText}>{error}</Text>
+            <Pressable
+              onPress={() => runSearch(trimmedQuery)}
+              style={({ pressed }) => [
+                styles.retryBtn,
+                pressed && styles.pressed,
+              ]}
+            >
+              <RotateCw color="#250e5e" size={14} />
+              <Text style={styles.retryText}>Retry</Text>
+            </Pressable>
+          </View>
+        );
+      }
+      return (
+        <View style={styles.state}>
+          <Inbox color="#b9b6c2" size={34} />
+          <Text style={styles.stateTitle}>No results for “{trimmedQuery}”</Text>
+          <Text style={styles.stateText}>
+            Try a different keyword or category. Amharic and English both work.
+          </Text>
+        </View>
+      );
+    }
+
+    if (latestLoading) {
+      return (
+        <View style={styles.state}>
+          <ActivityIndicator size="small" color="#250e5e" />
+        </View>
+      );
+    }
+
+    if (error) {
+      return (
+        <View style={styles.state}>
+          <Inbox color="#b9b6c2" size={34} />
+          <Text style={styles.stateTitle}>Something went wrong</Text>
+          <Text style={styles.stateText}>{error}</Text>
+          <Pressable
+            onPress={() => loadLatest()}
+            style={({ pressed }) => [
+              styles.retryBtn,
+              pressed && styles.pressed,
+            ]}
+          >
+            <RotateCw color="#250e5e" size={14} />
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (latest.length === 0) {
+      return (
+        <View style={styles.state}>
+          <Inbox color="#b9b6c2" size={34} />
+          <Text style={styles.stateTitle}>Nothing here yet</Text>
+          <Text style={styles.stateText}>
+            News will show up here as it gets published.
+          </Text>
+        </View>
+      );
+    }
+
+    return null;
+  })();
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={["top"]}>
+      <View style={styles.headerArea}>
+        <Text style={styles.screenTitle}>Search</Text>
+
+        <View style={styles.searchRow}>
+          <View style={styles.inputContainer}>
+            <Search color="#8a8794" size={18} strokeWidth={2} />
+            <TextInput
+              style={styles.input}
+              placeholder="Search news, topics, sources…"
+              placeholderTextColor="#9b98a5"
+              value={query}
+              onChangeText={setQuery}
+              onSubmitEditing={submitSearch}
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
+            />
+            {query.length > 0 ? (
+              <Pressable onPress={clearQuery} hitSlop={8} style={styles.clearBtn}>
+                <X color="#8a8794" size={16} strokeWidth={2} />
+              </Pressable>
             ) : null}
           </View>
 
-          <View
-            style={{
-              flex: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              padding: 10,
-            }}
-          >
-            <Text style={styles.metaData}>{post.channelUsername}</Text>
-            {/* <Text style={styles.metaData}>{formatDate(post.scrapedAt)}</Text> */}
-          </View>
-          {/* for debuging */}
-          {/* <Text>{post.category || "none"}</Text>
-          <Text>impo:{post.importance || "none"}</Text>
-          <Text>score: {post.score}</Text> */}
-        </Pressable>
-      </View>
-    );
-  };
-
-  return (
-    <View style={styles.safeArea}>
-      <ScrollView style={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.searchRow}>
-          <View style={[styles.inputContainer, isLoading && styles.disabled]}>
-            <TextInput
-              style={styles.input}
-              placeholder="Search..."
-              placeholderTextColor="#888"
-              value={query}
-              onChangeText={setQuery}
-              onSubmitEditing={handleSearch}
-              returnKeyType="search"
-              editable={!isLoading} // Lock input during search
-            />
-            {query.length > 0 && !isLoading && (
-              <Pressable
-                onPress={() => {
-                  setQuery("");
-                  setSearchResults([]);
-                }}
-                style={styles.clearBtn}
-              >
-                <X color="gray" size={18} strokeWidth={2} />
-              </Pressable>
-            )}
-          </View>
-
           <Pressable
-            style={[styles.searchBtn, isLoading && styles.disabled]}
-            onPress={handleSearch}
-            disabled={isLoading} // Lock button during search
+            onPress={submitSearch}
+            disabled={!isSearching}
+            style={({ pressed }) => [
+              styles.searchBtn,
+              !isSearching && styles.searchBtnDisabled,
+              pressed && isSearching && styles.pressed,
+            ]}
           >
-            {isLoading ? (
-              <ActivityIndicator color="gray" size="small" />
-            ) : (
-              <Search color="gray" size={20} strokeWidth={2} />
-            )}
+            <Search color="white" size={20} strokeWidth={2.5} />
           </Pressable>
         </View>
 
-        {/* kinda like an explore feed in X or twitter  */}
-        {searchResults.length > 0 || query ? (
-          <FlatList
-            ListHeaderComponent={
-              <View>{!query && <Text>no news found</Text>}</View>
-            }
-            data={searchResults}
-            renderItem={({ item }) => <Posts post={item} />}
-            keyExtractor={(item) => item.id}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipRow}
+          keyboardShouldPersistTaps="handled"
+        >
+          {CATEGORIES.map((item) => {
+            const active = item === category;
+            return (
+              <Pressable
+                key={item}
+                onPress={() => setCategory(item)}
+                style={({ pressed }) => [
+                  styles.chip,
+                  active && styles.chipActive,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {item}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <FlatList
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        data={data}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <PostCard
+            post={item}
+            onPress={() => openPost(item)}
+            highlightQuery={isSearching ? trimmedQuery : undefined}
+            timeStyle={isSearching ? "relative" : "absolute"}
           />
-        ) : (
-          <View
-            style={{
-              justifyContent: "center",
-              flex: 1,
-              alignItems: "center",
-            }}
-          >
-            <Text style={{}}>search to find news</Text>
-          </View>
         )}
-      </ScrollView>
-    </View>
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={
+          isTyping && filteredResults.length > 0 ? (
+            <Text style={styles.listFooterText}>
+              {hasMoreResults
+                ? `Showing ${visibleResults.length} of ${filteredResults.length}`
+                : `End of results · ${filteredResults.length} ${
+                    filteredResults.length === 1 ? "post" : "posts"
+                  }`}
+            </Text>
+          ) : null
+        }
+        onEndReached={loadMoreResults}
+        onEndReachedThreshold={0.5}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        showsVerticalScrollIndicator={false}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#04040405",
-    paddingTop: 20,
+    backgroundColor: "#f6f5f8",
   },
-  container: {
-    flex: 1,
-    backgroundColor: "#ebebeb",
+  headerArea: {
+    paddingHorizontal: 10,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  screenTitle: {
+    fontSize: 30,
+    lineHeight: 36,
+    fontFamily: "Manrope_800ExtraBold",
+    color: "#250e5e",
+    letterSpacing: -0.8,
+    marginBottom: 10,
+    paddingHorizontal: 2,
   },
   searchRow: {
-    margin: 10,
     flexDirection: "row",
     gap: 8,
   },
@@ -217,51 +510,176 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
     backgroundColor: "white",
-    borderRadius: 10,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    height: 46,
+    borderWidth: 1,
+    borderColor: "#e7e5ec",
   },
   input: {
     flex: 1,
-    height: 40,
-    color: "black",
-    paddingHorizontal: 15,
+    height: "100%",
+    color: "#1a1a1a",
+    fontSize: 15,
   },
   clearBtn: {
-    padding: 10,
+    padding: 2,
   },
   searchBtn: {
-    height: 40,
-    width: 40,
+    height: 46,
+    width: 46,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "white",
+    backgroundColor: "#250e5e",
+    borderRadius: 14,
+  },
+  searchBtnDisabled: {
+    opacity: 0.4,
+  },
+  chipRow: {
+    gap: 8,
+    paddingTop: 12,
+    paddingBottom: 8,
+    paddingHorizontal: 2,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 20,
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "#e7e5ec",
   },
-  disabled: {
-    opacity: 0.7,
+  chipActive: {
+    backgroundColor: "#250e5e",
+    borderColor: "#250e5e",
   },
-  lstContainer: {
-    backgroundColor: "",
+  chipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#5b5866",
+  },
+  chipTextActive: {
+    color: "white",
+  },
+  list: {
     flex: 1,
   },
-  PostContainer: {
-    flex: 1,
-    backgroundColor: "#ffff",
-    margin: 10,
-    borderRadius: 10,
-    overflow: "hidden",
-    shadowColor: "black",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 14,
+  listContent: {
+    paddingBottom: 24,
+    flexGrow: 1,
   },
-  textContainer: {
-    flex: 1,
-    padding: 10,
+  listFooterText: {
+    textAlign: "center",
+    fontSize: 11,
+    color: "#8a8794",
+    paddingVertical: 14,
   },
-  metaData: {
-    color: "gray",
-    fontSize: 10,
+  resultsHeader: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 2,
+  },
+  resultsCount: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1a1a1a",
+  },
+  resultsFor: {
+    fontSize: 12,
+    color: "#8a8794",
+  },
+  section: {
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 8,
+  },
+  latestHead: {
+    paddingTop: 14,
+  },
+  sectionTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1a1a1a",
+  },
+  clearRecent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  clearRecentText: {
+    fontSize: 12,
+    color: "#8a8794",
+  },
+  recentWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    paddingHorizontal: 12,
+  },
+  recentChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "#e7e5ec",
+    maxWidth: 220,
+  },
+  recentChipText: {
+    fontSize: 12,
+    color: "#3f3d47",
+  },
+  state: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+    paddingVertical: 48,
+    gap: 8,
+  },
+  stateTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#1a1a1a",
+    textAlign: "center",
+    marginTop: 4,
+  },
+  stateText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: "#8a8794",
+    textAlign: "center",
+  },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "#eeeaf6",
+  },
+  retryText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#250e5e",
+  },
+  pressed: {
+    opacity: 0.85,
   },
 });
