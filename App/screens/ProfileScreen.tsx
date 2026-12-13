@@ -10,7 +10,14 @@ import React, { useState, useEffect } from "react";
 import { signOut } from "@react-native-firebase/auth";
 import { auth } from "../config/firebaseConfig";
 import { useNavigation } from "@react-navigation/native";
-import { User, Moon, Sun, LogOut, ChevronRight } from "lucide-react-native";
+import {
+  User,
+  Moon,
+  Sun,
+  LogOut,
+  ChevronRight,
+  Bookmark,
+} from "lucide-react-native";
 
 const Profile = () => {
   const navigation = useNavigation<any>();
@@ -114,6 +121,20 @@ const Profile = () => {
 
           <Switch value={darkMode} onValueChange={setDarkMode} />
         </View> */}
+
+        <TouchableOpacity
+          onPress={() => navigation.navigate("SavedPosts")}
+          style={styles.menuItem}
+        >
+          <View style={styles.left}>
+            <Bookmark color={theme.text} size={20} />
+            <Text style={[styles.menuText, { color: theme.text }]}>
+              Saved posts
+            </Text>
+          </View>
+
+          <ChevronRight color="#64748B" size={18} />
+        </TouchableOpacity>
 
         <TouchableOpacity onPress={handleSignOut} style={styles.menuItem}>
           <View style={styles.left}>

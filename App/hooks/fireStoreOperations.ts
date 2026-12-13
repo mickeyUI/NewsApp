@@ -5,6 +5,7 @@ import {
   updateDoc,
   increment,
   getDocs,
+  getDocsFromCache,
   query,
   where,
   collection,
@@ -16,13 +17,38 @@ import {
 import { auth, db } from "../config/firebaseConfig";
 
 // Firestore reads normally settle quickly, but when the device is offline or a
-// query can't be served the promise can stay pending forever. Every read that
-// gates a screen goes through this so the UI can fall back to an error state.
-const READ_TIMEOUT_MS = 15000;
+// query can't be served the promise can stay pending for a long time. Every
+// read that gates a screen goes through this so the UI can fall back to cache
+// (or an error state) instead of spinning forever.
+const READ_TIMEOUT_MS = 8000;
 
-const withTimeout = <T,>(promise: Promise<T>, message: string): Promise<T> =>
+// After a read times out we assume the connection is down and serve cached
+// results only for a while. Without this every page, tab and retry would stack
+// up another multi-second wait while the device is offline.
+const OFFLINE_WINDOW_MS = 45 * 1000;
+let offlineUntil = 0;
+
+export const isFirestoreOffline = () => Date.now() < offlineUntil;
+
+class ReadTimeoutError extends Error {
+  code = "app/read-timeout";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "ReadTimeoutError";
+  }
+}
+
+const withTimeout = <T,>(
+  promise: Promise<T>,
+  message: string,
+  timeoutMs: number = READ_TIMEOUT_MS,
+): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), READ_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => reject(new ReadTimeoutError(message)),
+      timeoutMs,
+    );
     promise.then(
       (value) => {
         clearTimeout(timer);
@@ -34,6 +60,45 @@ const withTimeout = <T,>(promise: Promise<T>, message: string): Promise<T> =>
       },
     );
   });
+
+type ReadOptions = {
+  /** skip the offline window (pull-to-refresh / explicit retry) */
+  forceServer?: boolean;
+};
+
+/**
+ * Server-first read with a cache fallback. If the server can't be reached we
+ * start a short offline window so the next reads return cached data instantly
+ * instead of waiting for another timeout.
+ */
+const readQuery = async (
+  q: any,
+  message: string,
+  options: ReadOptions = {},
+): Promise<any> => {
+  const { forceServer = false } = options;
+
+  if (!forceServer && isFirestoreOffline()) {
+    const cached = await getDocsFromCache(q).catch(() => null);
+    if (cached && !cached.empty) return cached;
+    throw new ReadTimeoutError(message);
+  }
+
+  try {
+    const snapshot = await withTimeout(getDocs(q), message);
+    offlineUntil = 0;
+    return snapshot;
+  } catch (error) {
+    if (error instanceof ReadTimeoutError) {
+      offlineUntil = Date.now() + OFFLINE_WINDOW_MS;
+    }
+
+    const cached = await getDocsFromCache(q).catch(() => null);
+    if (cached && !cached.empty) return cached;
+
+    throw error;
+  }
+};
 
 // const db = getFirestore();
 export let lastDoc: any = null;
@@ -66,15 +131,25 @@ export const incrementUniqueReads = async (id: string) => {
 
   await addToStorage("readIds", id);
   const docRef = doc(db, "posts", id);
-  await updateDoc(docRef, {
-    read: increment(1),
-  });
-  console.log("Read increamented");
+  try {
+    await updateDoc(docRef, {
+      read: increment(1),
+    });
+    console.log("Read increamented");
+  } catch (error: any) {
+    // the post may have been removed since it was cached on the device
+    console.warn("Couldn't update the read counter:", error?.code ?? error);
+  }
 };
 
 export const incrementViewsForPosts = async (posts: any[]) => {
   for (const post of posts) {
-    await incrementUniqueView(post.id);
+    try {
+      await incrementUniqueView(post.id);
+    } catch (error) {
+      // metrics bookkeeping should never break the feed
+      console.warn("Couldn't record a view:", error);
+    }
   }
 };
 
@@ -85,10 +160,15 @@ export const incrementUniqueView = async (id: string) => {
   }
   await addToStorage("viewIds", id);
   const docRef = doc(db, "posts", id);
-  await updateDoc(docRef, {
-    views: increment(1),
-  });
-  console.log("View incremented");
+  try {
+    await updateDoc(docRef, {
+      views: increment(1),
+    });
+    console.log("View incremented");
+  } catch (error: any) {
+    // the post may have been removed since it was cached on the device
+    console.warn("Couldn't update the view counter:", error?.code ?? error);
+  }
 };
 
 // FYP curation operations
@@ -148,6 +228,8 @@ type PullFeedOptions = {
   reset?: boolean;
   /** don't skip posts that were already viewed (used by pull-to-refresh) */
   ignoreViewed?: boolean;
+  /** hit the network even if we recently detected that we're offline */
+  forceServer?: boolean;
 };
 
 // batches of 50, so this caps a single call at 300 documents
@@ -157,7 +239,7 @@ export const pullFeed = async (
   targetCount: number = 30,
   options: PullFeedOptions = {},
 ) => {
-  const { reset = false, ignoreViewed = false } = options;
+  const { reset = false, ignoreViewed = false, forceServer = false } = options;
 
   if (reset) {
     lastDoc = null;
@@ -190,9 +272,10 @@ export const pullFeed = async (
       );
     }
 
-    const querySnapshot = await withTimeout(
-      getDocs(q),
+    const querySnapshot = await readQuery(
+      q,
       "Timed out loading the feed.",
+      { forceServer },
     );
 
     if (querySnapshot.empty) {
@@ -271,15 +354,16 @@ export const loadSearchCorpus = async (force = false): Promise<any[]> => {
     let cursor: any = null;
 
     while (posts.length < SEARCH_MAX_DOCS) {
-      const querySnapshot = await withTimeout(
-        getDocs(buildCorpusQuery(cursor)),
+      const querySnapshot = await readQuery(
+        buildCorpusQuery(cursor),
         "Timed out loading the search library.",
+        { forceServer: force },
       );
 
       if (querySnapshot.empty) break;
 
       posts.push(
-        ...querySnapshot.docs.map((snapshotDoc) => ({
+        ...querySnapshot.docs.map((snapshotDoc: any) => ({
           id: snapshotDoc.id,
           ...snapshotDoc.data(),
         })),
@@ -310,7 +394,10 @@ export const loadSearchCorpus = async (force = false): Promise<any[]> => {
 };
 
 // loads the first page of the feed without building the whole search corpus
-export const loadLatestPosts = async (count = 12): Promise<any[]> => {
+export const loadLatestPosts = async (
+  count = 12,
+  options: ReadOptions = {},
+): Promise<any[]> => {
   const q = query(
     collection(db, "posts"),
     where("published", "==", true),
@@ -318,12 +405,13 @@ export const loadLatestPosts = async (count = 12): Promise<any[]> => {
     limit(count),
   );
 
-  const querySnapshot = await withTimeout(
-    getDocs(q),
+  const querySnapshot = await readQuery(
+    q,
     "Timed out loading the latest news.",
+    options,
   );
 
-  return querySnapshot.docs.map((snapshotDoc) => ({
+  return querySnapshot.docs.map((snapshotDoc: any) => ({
     id: snapshotDoc.id,
     ...snapshotDoc.data(),
   }));

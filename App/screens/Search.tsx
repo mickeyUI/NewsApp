@@ -64,14 +64,14 @@ export default function SearchScreen() {
 
   // The idle screen only needs a small page of recent posts; the full corpus
   // (every published post) is loaded lazily on the first actual search.
-  const loadLatest = useCallback(async () => {
+  const loadLatest = useCallback(async (forceServer = false) => {
     setLatestLoading(true);
     try {
-      const posts = await loadLatestPosts(IDLE_LATEST_COUNT);
+      const posts = await loadLatestPosts(IDLE_LATEST_COUNT, { forceServer });
       setLatestPosts(posts);
       setError(null);
     } catch (err: any) {
-      console.error("Failed to load the latest news:", err);
+      console.warn("Couldn't load the latest news:", err?.message ?? err);
       const code = err?.code ? ` (${err.code})` : "";
       setError(`Couldn't load the latest news${code}. Pull down to retry.`);
     } finally {
@@ -106,7 +106,7 @@ export default function SearchScreen() {
       setResults(found);
       setError(null);
     } catch (err: any) {
-      console.error("Search failed:", err);
+      console.warn("Search failed:", err?.message ?? err);
       if (requestRef.current !== requestId) return;
       const code = err?.code ? ` (${err.code})` : "";
       setError(`Search failed${code}. Pull down to retry.`);
@@ -177,7 +177,7 @@ export default function SearchScreen() {
         await loadSearchCorpus(true);
         await runSearch(trimmedQuery);
       } else {
-        await loadLatest();
+        await loadLatest(true);
       }
     } finally {
       setRefreshing(false);

@@ -31,6 +31,8 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const loadingMoreRef = useRef(false);
   const refreshingRef = useRef(false);
   const navigation = useNavigation<any>();
@@ -41,23 +43,25 @@ export default function HomeScreen() {
     setPendingPostId(null);
   }
 
-  const fetchInitial = useCallback(async () => {
+  const fetchInitial = useCallback(async (forceServer = false) => {
     setLoading(true);
     setFeedError(null);
+    setLoadMoreError(false);
 
     try {
-      const rankedPosts = await pullFeed(50, { reset: true });
+      const rankedPosts = await pullFeed(50, { reset: true, forceServer });
 
       const firstFive = rankedPosts.slice(0, 5);
 
       setProducts(firstFive);
       setQueue(rankedPosts.slice(5));
+      setHasMore(true);
 
       // don't let storage bookkeeping hold the screen hostage
       void incrementViewsForPosts(firstFive);
     } catch (error: any) {
-      console.error("Native Firestore Error: ", error);
       const code = error?.code ? ` (${error.code})` : "";
+      console.warn("Couldn't load the feed:", error?.message ?? error);
       setFeedError(`Couldn't load the feed${code}.`);
     } finally {
       setLoading(false);
@@ -68,8 +72,10 @@ export default function HomeScreen() {
     fetchInitial();
   }, [fetchInitial]);
 
-  const loadMore = async () => {
+  const loadMore = async (forceServer = false) => {
     if (loadingMoreRef.current || refreshingRef.current) return;
+    if (!hasMore && !forceServer) return;
+    if (loadMoreError && !forceServer) return;
 
     loadingMoreRef.current = true;
     setLoadingMore(true);
@@ -79,12 +85,14 @@ export default function HomeScreen() {
 
       // If there aren't enough posts waiting, fetch more
       if (currentQueue.length < 10) {
-        const newPosts = await pullFeed(50);
+        const newPosts = await pullFeed(50, { forceServer });
         currentQueue = [...currentQueue, ...newPosts];
       }
 
       // Nothing left to show
       if (currentQueue.length === 0) {
+        setHasMore(false);
+        setLoadMoreError(false);
         return;
       }
 
@@ -96,11 +104,16 @@ export default function HomeScreen() {
 
       // Remove them from the queue
       setQueue(currentQueue.slice(nextPosts.length));
+      setLoadMoreError(false);
 
-      // Mark these posts as viewed
-      await incrementViewsForPosts(nextPosts);
-    } catch (err) {
-      console.error("Failed to load more posts:", err);
+      // Mark these posts as viewed (bookkeeping must not block the feed)
+      void incrementViewsForPosts(nextPosts);
+    } catch (err: any) {
+      // Offline / unreachable Firestore: stop retrying automatically, the user
+      // can tap the footer to try again. This used to spam one timeout per
+      // onEndReached event.
+      console.warn("Couldn't load more posts:", err?.message ?? err);
+      setLoadMoreError(true);
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
@@ -119,16 +132,26 @@ export default function HomeScreen() {
       const rankedPosts = await pullFeed(50, {
         reset: true,
         ignoreViewed: true,
+        forceServer: true,
       });
 
       const firstFive = rankedPosts.slice(0, 5);
 
       setProducts(firstFive);
       setQueue(rankedPosts.slice(5));
+      setHasMore(true);
+      setLoadMoreError(false);
+      setFeedError(null);
 
       void incrementViewsForPosts(firstFive);
-    } catch (err) {
-      console.error("Failed to refresh feed:", err);
+    } catch (err: any) {
+      console.warn("Couldn't refresh the feed:", err?.message ?? err);
+      if (products.length === 0) {
+        const code = err?.code ? ` (${err.code})` : "";
+        setFeedError(`Couldn't load the feed${code}.`);
+      } else {
+        setLoadMoreError(true);
+      }
     } finally {
       refreshingRef.current = false;
       setRefreshing(false);
@@ -208,7 +231,20 @@ export default function HomeScreen() {
         ListFooterComponent={
           loadingMore ? (
             <ActivityIndicator style={{ marginVertical: 16 }} />
-          ) : null
+          ) : loadMoreError ? (
+            <Pressable
+              onPress={() => loadMore(true)}
+              style={Styles.footerRetry}
+            >
+              <Text style={Styles.footerRetryText}>
+                Couldn't load more. Tap to retry
+              </Text>
+            </Pressable>
+          ) : !hasMore && products.length > 0 ? (
+            <Text style={Styles.endText}>You're all caught up.</Text>
+          ) : (
+            <View style={{ height: 12 }} />
+          )
         }
         ListEmptyComponent={
           <View style={Styles.emptyState}>
@@ -219,7 +255,10 @@ export default function HomeScreen() {
                 : "Published posts will show up here."}
             </Text>
             {feedError ? (
-              <Pressable onPress={fetchInitial} style={Styles.retryBtn}>
+              <Pressable
+                onPress={() => fetchInitial(true)}
+                style={Styles.retryBtn}
+              >
                 <Text style={Styles.retryText}>Retry</Text>
               </Pressable>
             ) : null}
@@ -228,7 +267,7 @@ export default function HomeScreen() {
         keyExtractor={(item) => item.id}
         refreshing={refreshing}
         onRefresh={handleRefresh}
-        onEndReached={loadMore}
+        onEndReached={() => loadMore()}
         onEndReachedThreshold={0.2}
       />
     </View>
@@ -270,6 +309,25 @@ const Styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
     color: "#250e5e",
+  },
+  footerRetry: {
+    marginHorizontal: 16,
+    marginVertical: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+    alignItems: "center",
+    backgroundColor: "#eeeaf6",
+  },
+  footerRetryText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#250e5e",
+  },
+  endText: {
+    textAlign: "center",
+    fontSize: 11,
+    color: "#8a8794",
+    marginVertical: 18,
   },
   date: {
     fontFamily: "Manrope_600SemiBold",

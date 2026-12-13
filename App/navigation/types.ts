@@ -1,0 +1,11 @@
+export type RootStackParamList = {
+  SplashScreen: undefined;
+  LoginScreen: undefined;
+  SignupScreen: undefined;
+  OnBoardingScreen: undefined;
+  TabGroup: undefined;
+  SavedPosts: undefined;
+  PostView: {
+    postId: string;
+  };
+};

@@ -14,6 +14,8 @@ import SplashScreen from "./screens/SplashScreen";
 import LoginScreen from "./screens/LoginScreen";
 import OnBoardingScreen from "./screens/OnBoardingScreen";
 import SignupScreen from "./screens/SignupScreen";
+import SavedScreen from "./screens/SavedScreen";
+import { RootStackParamList } from "./navigation/types";
 import { Home, SearchIcon, UserRound } from "lucide-react-native";
 import {
   onMessage,
@@ -25,17 +27,6 @@ import { getApp } from "@react-native-firebase/app";
 import { useEffect, createContext } from "react";
 import { messaging } from "./config/firebaseConfig";
 import { getContext, NotificationProvider } from "./hooks/context";
-
-type RootStackParamList = {
-  SplashScreen: undefined;
-  LoginScreen: undefined;
-  SignupScreen: undefined;
-  OnBoardingScreen: undefined;
-  TabGroup: undefined;
-  PostView: {
-    postId: string;
-  };
-};
 
 const TabGroup = createBottomTabNavigator({
   screenOptions: {
@@ -104,6 +95,12 @@ const Stack = createNativeStackNavigator<RootStackParamList>({
     },
     TabGroup: {
       screen: TabGroup,
+      options: {
+        headerShown: false,
+      },
+    },
+    SavedPosts: {
+      screen: SavedScreen,
       options: {
         headerShown: false,
       },
