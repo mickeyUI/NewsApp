@@ -102,14 +102,17 @@ const readQuery = async (
 
 // const db = getFirestore();
 export let lastDoc: any = null;
+const MAX_STORED_IDS = 1000;
+
 // asyncStorage operations
 export const addToStorage = async (
   ReadOrView: string,
   id: string,
 ): Promise<void> => {
   const lst_ids = await getFromStorage(ReadOrView);
-  lst_ids.push(id);
-  await AsyncStorage.setItem(ReadOrView, JSON.stringify(lst_ids));
+  if (lst_ids.includes(id)) return;
+  const next = [...lst_ids, id].slice(-MAX_STORED_IDS);
+  await AsyncStorage.setItem(ReadOrView, JSON.stringify(next));
 };
 
 export const getFromStorage = async (ReadOrView: string) => {
@@ -143,14 +146,32 @@ export const incrementUniqueReads = async (id: string) => {
 };
 
 export const incrementViewsForPosts = async (posts: any[]) => {
-  for (const post of posts) {
-    try {
-      await incrementUniqueView(post.id);
-    } catch (error) {
-      // metrics bookkeeping should never break the feed
-      console.warn("Couldn't record a view:", error);
-    }
-  }
+  if (!posts.length) return;
+
+  const viewedIds: string[] = await getFromStorage("viewIds");
+  const viewedSet = new Set(viewedIds);
+  const newIds = posts
+    .map((post) => post?.id)
+    .filter((id): id is string => typeof id === "string" && id.length > 0 && !viewedSet.has(id));
+
+  if (newIds.length === 0) return;
+
+  const uniqueNewIds = Array.from(new Set(newIds));
+  const nextStored = [...viewedIds, ...uniqueNewIds].slice(-MAX_STORED_IDS);
+  await AsyncStorage.setItem("viewIds", JSON.stringify(nextStored));
+
+  await Promise.allSettled(
+    uniqueNewIds.map(async (id) => {
+      try {
+        await updateDoc(doc(db, "posts", id), {
+          views: increment(1),
+        });
+      } catch (error: any) {
+        // metrics bookkeeping should never break the feed
+        console.warn("Couldn't record a view:", error?.code ?? error);
+      }
+    }),
+  );
 };
 
 export const incrementUniqueView = async (id: string) => {
@@ -175,29 +196,32 @@ export const incrementUniqueView = async (id: string) => {
 const scoredList = [];
 
 let preferredCategories: string[] = [];
-const getPreferredCategeory = async () => {
+let preferredCategoriesUid: string | null = null;
+
+export const refreshPreferredCategories = async () => {
   const user = auth.currentUser;
   if (!user) {
-    console.log("No user found");
+    preferredCategories = [];
+    preferredCategoriesUid = null;
     return;
   }
   try {
     const userDoc = await getDoc(doc(db, "users", user.uid));
     if (!userDoc.exists()) {
-      console.log("User document does not exist");
+      preferredCategories = [];
+      preferredCategoriesUid = user.uid;
       return;
     }
 
-    const data = await userDoc.data();
-    preferredCategories = data?.preferences ?? [];
+    const data = userDoc.data();
+    preferredCategories = Array.isArray(data?.preferences) ? data.preferences : [];
+    preferredCategoriesUid = user.uid;
   } catch (error) {
     console.error("Error fetching preferred categories:", error);
-    return [];
   }
 };
-getPreferredCategeory();
 
-const computeScore = async (post: any) => {
+const computeScore = (post: any) => {
   const now = Date.now();
 
   const categoryScore = preferredCategories.includes(post.category) ? 1 : 0;
@@ -243,6 +267,11 @@ export const pullFeed = async (
 
   if (reset) {
     lastDoc = null;
+  }
+
+  const currentUid = auth.currentUser?.uid ?? null;
+  if (reset || preferredCategoriesUid !== currentUid) {
+    await refreshPreferredCategories();
   }
 
   const viewedIds = ignoreViewed ? [] : await getFromStorage("viewIds");
@@ -294,7 +323,7 @@ export const pullFeed = async (
       scoredList.push({
         id: doc.id,
         ...data,
-        score: await computeScore(data),
+        score: computeScore(data),
       });
     }
 

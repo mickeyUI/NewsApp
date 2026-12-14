@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   Switch,
   PermissionsAndroid,
+  Platform,
 } from "react-native";
 import React, { useState, useEffect } from "react";
 import { signOut } from "@react-native-firebase/auth";
@@ -32,12 +33,16 @@ const Profile = () => {
     }
   }, []);
 
-  const handleSignOut = () => {
-    signOut(auth);
-    navigation.reset({
-      index: 0,
-      routes: [{ name: "SplashScreen" }],
-    });
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+      navigation.reset({
+        index: 0,
+        routes: [{ name: "SplashScreen" }],
+      });
+    } catch (error) {
+      console.error("Failed to sign out:", error);
+    }
   };
 
   const theme = darkMode
@@ -57,6 +62,8 @@ const Profile = () => {
       };
 
   const requestNotificationPermission = async () => {
+    if (Platform.OS !== "android") return;
+
     try {
       const granted = await PermissionsAndroid.request(
         PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS,
@@ -71,7 +78,7 @@ const Profile = () => {
       if (granted === PermissionsAndroid.RESULTS.GRANTED) {
         alert("Permission Granted");
       } else {
-        console.log("Camera permission denied");
+        console.log("Notification permission denied");
       }
     } catch (err) {
       console.warn(err);

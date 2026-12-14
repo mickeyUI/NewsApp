@@ -38,10 +38,11 @@ export default function HomeScreen() {
   const navigation = useNavigation<any>();
 
   const { pendingPostId, setPendingPostId } = getContext();
-  if (pendingPostId) {
+  useEffect(() => {
+    if (!pendingPostId) return;
     navigation.navigate("PostView", { postId: pendingPostId });
     setPendingPostId(null);
-  }
+  }, [pendingPostId, navigation, setPendingPostId]);
 
   const fetchInitial = useCallback(async (forceServer = false) => {
     setLoading(true);

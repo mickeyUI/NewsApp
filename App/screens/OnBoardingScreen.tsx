@@ -26,21 +26,19 @@ const CATEGORIES = [
 
 export default function OnboardingScreen() {
   const navigation = useNavigation<any>();
-  const [selectedPreferences, setSelectedPreferences] = useState([]);
+  const [selectedPreferences, setSelectedPreferences] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  const [disable, setDisable] = useState(false);
 
   const toggleCategory = (category: string) => {
-    if (selectedPreferences.length >= 5) {
-      setDisable(true);
-    }
-    if (selectedPreferences.includes(category)) {
-      setSelectedPreferences((prev) =>
-        prev.filter((item) => item !== category),
-      );
-    } else {
-      setSelectedPreferences((prev) => [...prev, category]);
-    }
+    setSelectedPreferences((prev) => {
+      if (prev.includes(category)) {
+        return prev.filter((item) => item !== category);
+      }
+      if (prev.length >= 5) {
+        return prev;
+      }
+      return [...prev, category];
+    });
   };
 
   const handleSavePreferences = async () => {
@@ -96,12 +94,13 @@ export default function OnboardingScreen() {
       <View style={styles.chipContainer}>
         {CATEGORIES.map((category) => {
           const isSelected = selectedPreferences.includes(category);
+          const chipDisabled = !isSelected && selectedPreferences.length >= 5;
           return (
             <TouchableOpacity
               key={category}
               style={[styles.chip, isSelected && styles.chipSelected]}
               onPress={() => toggleCategory(category)}
-              disabled={disable}
+              disabled={chipDisabled}
             >
               <Text
                 style={[styles.chipText, isSelected && styles.chipTextSelected]}
@@ -116,7 +115,6 @@ export default function OnboardingScreen() {
       <Pressable
         onPress={() => {
           setSelectedPreferences([]);
-          setDisable(false);
         }}
         style={{
           justifyContent: "center",
