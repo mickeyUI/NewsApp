@@ -61,6 +61,49 @@ export default function SearchScreen() {
   const trimmedQuery = query.trim();
   const isTyping = trimmedQuery.length > 0;
   const isSearching = trimmedQuery.length >= MIN_QUERY_LENGTH;
+  const isBrowsingCategory = !isTyping && category !== "All";
+
+  const normalizeCategory = (value: unknown) =>
+    (value ?? "").toString().toLowerCase().trim();
+
+  // When a category chip is tapped without an active search,
+  // load corpus posts filtered by that category, sorted newest-to-oldest
+  const loadCategoryPosts = useCallback(
+    async (selectedCategory: string, forceServer = false) => {
+      const requestId = ++requestRef.current;
+      setLoading(true);
+      setError(null);
+
+      try {
+        const corpus = await loadSearchCorpus(forceServer);
+        if (requestRef.current !== requestId) return;
+
+        const catLower = normalizeCategory(selectedCategory);
+        const posts = corpus.filter(
+          (p: any) => normalizeCategory(p.category) === catLower,
+        );
+        posts.sort((a: any, b: any) =>
+          String(b.postedAt ?? "").localeCompare(String(a.postedAt ?? "")),
+        );
+        setResults(posts);
+        setVisibleCount(RESULTS_PAGE_SIZE);
+      } catch (err: any) {
+        console.warn("Couldn't load category posts:", err?.message ?? err);
+        if (requestRef.current !== requestId) return;
+        const code = err?.code ? ` (${err.code})` : "";
+        setError(`Couldn't load ${selectedCategory} news${code}. Pull down to retry.`);
+      } finally {
+        if (requestRef.current === requestId) setLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (isBrowsingCategory) {
+      loadCategoryPosts(category);
+    }
+  }, [category, isBrowsingCategory, loadCategoryPosts]);
 
   // The idle screen only needs a small page of recent posts; the full corpus
   // (every published post) is loaded lazily on the first actual search.
@@ -176,6 +219,8 @@ export default function SearchScreen() {
       if (isSearching) {
         await loadSearchCorpus(true);
         await runSearch(trimmedQuery);
+      } else if (isBrowsingCategory) {
+        await loadCategoryPosts(category, true);
       } else {
         await loadLatest(true);
       }
@@ -184,21 +229,19 @@ export default function SearchScreen() {
     }
   };
 
-  const filteredResults = useMemo(
-    () =>
-      category === "All"
-        ? results
-        : results.filter((post) => post.category === category),
-    [results, category],
-  );
+  const filteredResults = useMemo(() => {
+    if (category === "All") return results;
+    const catLower = normalizeCategory(category);
+    return results.filter((post) => normalizeCategory(post.category) === catLower);
+  }, [results, category]);
 
-  const latest = useMemo(
-    () =>
-      category === "All"
-        ? latestPosts
-        : latestPosts.filter((post) => post.category === category),
-    [latestPosts, category],
-  );
+  const latest = useMemo(() => {
+    if (category === "All") return latestPosts;
+    const catLower = normalizeCategory(category);
+    return latestPosts.filter(
+      (post) => normalizeCategory(post.category) === catLower,
+    );
+  }, [latestPosts, category]);
 
   // Reset pagination whenever the query, filter or result set changes.
   useEffect(() => {
@@ -213,13 +256,13 @@ export default function SearchScreen() {
   const hasMoreResults = visibleResults.length < filteredResults.length;
 
   const loadMoreResults = () => {
-    if (!isTyping || !hasMoreResults) return;
+    if ((!isTyping && !isBrowsingCategory) || !hasMoreResults) return;
     setVisibleCount((count) =>
       Math.min(count + RESULTS_PAGE_SIZE, filteredResults.length),
     );
   };
 
-  const data = isTyping ? visibleResults : latest;
+  const data = isTyping || isBrowsingCategory ? visibleResults : latest;
 
   const listHeader = isTyping ? (
     <View style={styles.resultsHeader}>
@@ -336,7 +379,7 @@ export default function SearchScreen() {
       );
     }
 
-    if (latestLoading) {
+    if (isBrowsingCategory ? loading : latestLoading) {
       return (
         <View style={styles.state}>
           <ActivityIndicator size="small" color="#250e5e" />
@@ -351,7 +394,9 @@ export default function SearchScreen() {
           <Text style={styles.stateTitle}>Something went wrong</Text>
           <Text style={styles.stateText}>{error}</Text>
           <Pressable
-            onPress={() => loadLatest()}
+            onPress={() =>
+              isBrowsingCategory ? loadCategoryPosts(category, true) : loadLatest()
+            }
             style={({ pressed }) => [
               styles.retryBtn,
               pressed && styles.pressed,
@@ -364,7 +409,7 @@ export default function SearchScreen() {
       );
     }
 
-    if (latest.length === 0) {
+    if ((isBrowsingCategory ? filteredResults.length : latest.length) === 0) {
       return (
         <View style={styles.state}>
           <Inbox color="#b9b6c2" size={34} />
@@ -461,7 +506,7 @@ export default function SearchScreen() {
         ListHeaderComponent={listHeader}
         ListEmptyComponent={listEmpty}
         ListFooterComponent={
-          isTyping && filteredResults.length > 0 ? (
+          (isTyping || isBrowsingCategory) && filteredResults.length > 0 ? (
             <Text style={styles.listFooterText}>
               {hasMoreResults
                 ? `Showing ${visibleResults.length} of ${filteredResults.length}`
