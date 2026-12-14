@@ -21,6 +21,7 @@ import {
   searchPosts,
 } from "../hooks/fireStoreOperations";
 import PostCard from "../components/PostCard";
+import { FeedSkeletonList } from "../components/SkeletonLoader";
 
 const RECENT_KEY = "recentSearches";
 const MIN_QUERY_LENGTH = 2;
@@ -343,11 +344,7 @@ export default function SearchScreen() {
         );
       }
       if (loading) {
-        return (
-          <View style={styles.state}>
-            <ActivityIndicator size="small" color="#250e5e" />
-          </View>
-        );
+        return <FeedSkeletonList count={3} />;
       }
       if (error) {
         return (
@@ -380,11 +377,7 @@ export default function SearchScreen() {
     }
 
     if (isBrowsingCategory ? loading : latestLoading) {
-      return (
-        <View style={styles.state}>
-          <ActivityIndicator size="small" color="#250e5e" />
-        </View>
-      );
+      return <FeedSkeletonList count={3} />;
     }
 
     if (error) {

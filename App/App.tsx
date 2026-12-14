@@ -68,11 +68,16 @@ const TabGroup = createBottomTabNavigator({
 });
 
 const Stack = createNativeStackNavigator<RootStackParamList>({
+  screenOptions: {
+    animation: "slide_from_right",
+    animationDuration: 240,
+  },
   screens: {
     SplashScreen: {
       screen: SplashScreen,
       options: {
         headerShown: false,
+        animation: "fade",
       },
     },
     LoginScreen: {
@@ -97,18 +102,22 @@ const Stack = createNativeStackNavigator<RootStackParamList>({
       screen: TabGroup,
       options: {
         headerShown: false,
+        animation: "fade",
       },
     },
     SavedPosts: {
       screen: SavedScreen,
       options: {
         headerShown: false,
+        animation: "slide_from_right",
       },
     },
     PostView: {
       screen: PostView,
       options: {
         headerShown: false,
+        animation: "fade_from_bottom",
+        animationDuration: 260,
       },
     },
   },

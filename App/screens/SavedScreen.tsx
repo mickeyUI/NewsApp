@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   StyleSheet,
@@ -13,6 +12,7 @@ import { ArrowLeft, Bookmark } from "lucide-react-native";
 import { useFonts, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
 import { getSavedPosts } from "../hooks/savedPosts";
 import PostCard from "../components/PostCard";
+import { FeedSkeletonList } from "../components/SkeletonLoader";
 
 export default function SavedScreen() {
   const navigation = useNavigation<any>();
@@ -61,9 +61,7 @@ export default function SavedScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="small" color="#250e5e" />
-        </View>
+        <FeedSkeletonList count={3} style={styles.listContent} />
       ) : (
         <FlatList
           data={posts}

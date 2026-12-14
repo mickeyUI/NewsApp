@@ -12,6 +12,7 @@ import { useNavigation } from "@react-navigation/native";
 import { pullFeed, incrementViewsForPosts } from "../hooks/fireStoreOperations";
 import { getContext } from "../hooks/context";
 import PostCard from "../components/PostCard";
+import { FeedSkeletonList } from "../components/SkeletonLoader";
 import {
   useFonts,
   Manrope_600SemiBold,
@@ -194,8 +195,14 @@ export default function HomeScreen() {
 
   if (loading || (!fontsLoaded && !fontError)) {
     return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator size="large" />
+      <View style={Styles.ParentContainer}>
+        <View style={{ paddingHorizontal: 10, paddingTop: 20, paddingBottom: 12 }}>
+          <Text style={Styles.date}>{formatToday()}</Text>
+          <Text style={Styles.feedTitle} numberOfLines={1}>
+            Todays News
+          </Text>
+        </View>
+        <FeedSkeletonList count={3} />
       </View>
     );
   }

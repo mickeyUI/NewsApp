@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
+  Animated,
   Image,
   Platform,
   Pressable,
@@ -29,6 +29,7 @@ import { db } from "../config/firebaseConfig";
 import { incrementUniqueReads } from "../hooks/fireStoreOperations";
 import { isPostSaved, toggleSavedPost } from "../hooks/savedPosts";
 import { RootStackParamList } from "../navigation/types";
+import { FadeInView, PostViewSkeleton } from "../components/SkeletonLoader";
 
 const serifFamily = Platform.select({
   ios: "Georgia",
@@ -81,6 +82,7 @@ export default function PostView() {
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const bookmarkScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let alive = true;
@@ -147,6 +149,20 @@ export default function PostView() {
 
   const handleBookmark = async () => {
     if (!post) return;
+    Animated.sequence([
+      Animated.spring(bookmarkScale, {
+        toValue: 1.25,
+        speed: 40,
+        bounciness: 10,
+        useNativeDriver: true,
+      }),
+      Animated.spring(bookmarkScale, {
+        toValue: 1,
+        speed: 28,
+        bounciness: 6,
+        useNativeDriver: true,
+      }),
+    ]).start();
     const next = await toggleSavedPost(post);
     setSaved(next);
   };
@@ -168,10 +184,8 @@ export default function PostView() {
 
   if (loading || (!fontsLoaded && !fontError)) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#250e5e" />
-        </View>
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+        <PostViewSkeleton />
       </SafeAreaView>
     );
   }
@@ -233,12 +247,14 @@ export default function PostView() {
           hitSlop={8}
           accessibilityLabel={saved ? "Remove from saved" : "Save article"}
         >
-          <Bookmark
-            color="#111827"
-            size={18}
-            strokeWidth={2}
-            fill={saved ? "#111827" : "transparent"}
-          />
+          <Animated.View style={{ transform: [{ scale: bookmarkScale }] }}>
+            <Bookmark
+              color="#111827"
+              size={18}
+              strokeWidth={2}
+              fill={saved ? "#111827" : "transparent"}
+            />
+          </Animated.View>
         </Pressable>
       </View>
 
@@ -247,6 +263,7 @@ export default function PostView() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        <FadeInView duration={260} offsetY={8}>
         <View style={styles.kickerRow}>
           <Text style={styles.kicker}>{kicker}</Text>
           <Text style={styles.readTime}>{minutes} min read</Text>
@@ -272,6 +289,7 @@ export default function PostView() {
         ) : null}
 
         <Text style={styles.body}>{content}</Text>
+        </FadeInView>
       </ScrollView>
 
       <View style={styles.footer}>
