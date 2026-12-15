@@ -23,9 +23,13 @@ export const auth = getAuth(app);
 export const db = getFirestore();
 export const messaging = getMessaging(app);
 const getAsyncRequred = async () => {
-  const token = await getToken(messaging);
-  const permission = await Notifications.getPermissionsAsync();
-  console.log("Notification permission:", permission);
+  try {
+    await getToken(messaging);
+    const permission = await Notifications.getPermissionsAsync();
+    console.log("Notification permission:", permission);
+  } catch (error) {
+    console.warn("Notification setup warning:", error);
+  }
 };
 getAsyncRequred();
 
@@ -35,13 +39,31 @@ GoogleSignin.configure({
   offlineAccess: true,
 });
 
+export class GoogleSignInCancelledError extends Error {
+  code = "auth/google-cancelled";
+  constructor() {
+    super("Google sign-in was cancelled.");
+    this.name = "GoogleSignInCancelledError";
+  }
+}
+
 export const signInWithGoogle = async () => {
-  await GoogleSignin.signOut();
-  await GoogleSignin.hasPlayServices();
+  await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+  try {
+    await GoogleSignin.signOut();
+  } catch {
+    // Ignore if there was no active Google session
+  }
+
   const response = await GoogleSignin.signIn();
 
+  if (response?.type === "cancelled") {
+    throw new GoogleSignInCancelledError();
+  }
+
   // v13+ places idToken inside response.data
-  const idToken = response.data?.idToken || response.idToken;
+  const idToken = response?.data?.idToken || response?.idToken;
 
   if (!idToken) {
     throw new Error("Failed to retrieve ID token from Google Sign-In.");

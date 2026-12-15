@@ -1,5 +1,13 @@
 import { useEffect, useRef } from "react";
-import { Animated, Easing, View, Text, Pressable, Image, StyleSheet } from "react-native";
+import {
+  Animated,
+  Easing,
+  View,
+  Text,
+  Pressable,
+  Image,
+  StyleSheet,
+} from "react-native";
 import { Eye, BookOpen, Rss } from "lucide-react-native";
 
 type Props = {
@@ -46,9 +54,9 @@ function Highlighted({ text, query }: { text?: string; query?: string }) {
 
   if (!trimmed) return <>{value}</>;
 
-  const tokens = Array.from(
-    new Set(trimmed.split(/\s+/).filter(Boolean)),
-  ).map(escapeRegExp);
+  const tokens = Array.from(new Set(trimmed.split(/\s+/).filter(Boolean))).map(
+    escapeRegExp,
+  );
 
   if (tokens.length === 0) return <>{value}</>;
 
@@ -142,7 +150,7 @@ export default function PostCard({
         ) : null}
 
         <View style={styles.textContainer}>
-          <Text style={styles.title} numberOfLines={3}>
+          <Text style={styles.title} numberOfLines={2}>
             <Highlighted text={post.summarizedText} query={highlightQuery} />
           </Text>
           {post.originalText ? (
@@ -154,16 +162,16 @@ export default function PostCard({
 
         <View style={styles.metrics}>
           <View style={styles.metric}>
-            <Eye color="gray" size={15} strokeWidth={2} />
+            <Eye color="gray" size={13} strokeWidth={2} />
             <Text style={styles.metricText}>{post.views ?? 0}</Text>
           </View>
           <View style={styles.metric}>
-            <BookOpen color="gray" size={15} strokeWidth={2} />
+            <BookOpen color="gray" size={13} strokeWidth={2} />
             <Text style={styles.metricText}>{post.read ?? 0}</Text>
           </View>
           {post.channelSource && post.channelSource !== "unknown" ? (
             <View style={styles.metric}>
-              <Rss color="gray" size={15} strokeWidth={2} />
+              <Rss color="gray" size={13} strokeWidth={2} />
               <Text style={styles.metricText}>{post.channelSource}</Text>
             </View>
           ) : null}
@@ -185,26 +193,28 @@ export default function PostCard({
 const styles = StyleSheet.create({
   card: {
     backgroundColor: "#ffffff",
-    marginHorizontal: 10,
-    marginBottom: 10,
+    marginHorizontal: 12,
+    marginBottom: 14,
     borderRadius: 10,
     overflow: "hidden",
     shadowColor: "black",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 14,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 8,
   },
   pressed: {
     opacity: 0.9,
   },
   image: {
     width: "100%",
-    height: 200,
+    height: 150,
   },
   textContainer: {
-    padding: 10,
-    gap: 4,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 6,
+    gap: 3,
   },
   title: {
     fontSize: 13,
@@ -239,7 +249,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    padding: 10,
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 8,
   },
   metaData: {
     color: "gray",

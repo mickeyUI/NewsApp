@@ -1,64 +1,45 @@
 import { View, Text, Image } from "react-native";
-import { useEffect, useState } from "react";
-import { getAuth, onAuthStateChanged } from "@react-native-firebase/auth";
+import { useEffect, useRef } from "react";
+import { onAuthStateChanged } from "@react-native-firebase/auth";
 import { useNavigation } from "@react-navigation/native";
-import { auth, db } from "../config/firebaseConfig";
-import { getDoc, doc } from "@react-native-firebase/firestore";
+import { auth } from "../config/firebaseConfig";
+import { navigateAfterAuth } from "../hooks/authRouting";
 import { getContext } from "../hooks/context";
 
 export default function SplashScreen() {
   const { pendingPostId, setPendingPostId } = getContext();
+  const pendingRef = useRef(pendingPostId);
+  pendingRef.current = pendingPostId;
+
   const navigation = useNavigation<any>();
-  const [user, setUser] = useState();
-  const handleAuthStateChange = async (user: any) => {
-    try {
-      setUser(user);
-      if (user) {
-        const userDoc = await getDoc(doc(db, "users", user.uid));
-        if (userDoc.exists() && userDoc.data()?.isOnboarded) {
-          if (pendingPostId) {
-            navigation.reset({
-              index: 0,
-              routes: [
-                { name: "TabGroup" },
-                {
-                  name: "PostView",
-                  params: { postId: pendingPostId },
-                },
-              ],
-            });
-            setPendingPostId(null);
-          } else {
-            navigation.reset({
-              index: 0,
-              routes: [{ name: "TabGroup" }],
-            });
-          }
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      try {
+        if (user) {
+          await navigateAfterAuth(
+            navigation,
+            user.uid,
+            pendingRef.current,
+            setPendingPostId,
+          );
         } else {
           navigation.reset({
             index: 0,
-            routes: [{ name: "OnBoardingScreen" }],
+            routes: [{ name: "SignupScreen" }],
           });
         }
-      } else {
+      } catch (error) {
+        console.error("error on splashscreen", error);
         navigation.reset({
           index: 0,
-          routes: [{ name: "SignupScreen" }],
+          routes: [{ name: "LoginScreen" }],
         });
       }
-    } catch (error) {
-      console.error("error on splashscreen", error);
-      navigation.reset({
-        index: 0,
-        routes: [{ name: "LoginScreen" }],
-      });
-    }
-  };
+    });
 
-  useEffect(() => {
-    const subscribed = onAuthStateChanged(auth, handleAuthStateChange);
-    return subscribed;
-  }, []);
+    return unsubscribe;
+  }, [navigation, setPendingPostId]);
 
   return (
     <View
@@ -77,7 +58,7 @@ export default function SplashScreen() {
           width: 200,
           justifyContent: "center",
           alignItems: "center",
-          borderRadius: "100%",
+          borderRadius: 100,
           shadowColor: "white",
           shadowOffset: { width: 0, height: 0 },
           shadowOpacity: 0.6,
@@ -88,7 +69,7 @@ export default function SplashScreen() {
         <View
           style={{
             overflow: "hidden",
-            borderRadius: "100%",
+            borderRadius: 100,
             height: 200,
             width: 200,
           }}
@@ -104,7 +85,7 @@ export default function SplashScreen() {
         style={{
           color: "white",
           fontSize: 25,
-          fontWeight: "light",
+          fontWeight: "300",
           width: 200,
           textAlign: "center",
         }}

@@ -174,8 +174,8 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: "#ffffff",
-    marginHorizontal: 10,
-    marginBottom: 10,
+    marginHorizontal: 12,
+    marginBottom: 14,
     borderRadius: 10,
     overflow: "hidden",
     shadowColor: "#000",
@@ -186,7 +186,7 @@ const styles = StyleSheet.create({
   },
   cardImage: {
     width: "100%",
-    height: 180,
+    height: 150,
     borderRadius: 0,
   },
   cardBody: {
