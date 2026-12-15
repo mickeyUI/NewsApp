@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "OCEA",
+    "name": "ZenaOne",
     "slug": "mickeyas",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/zenaone-logo.jpeg",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/zenaone.jpeg",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
@@ -19,7 +19,7 @@
       "package": "com.mickey.NewsApp",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icon.png",
+        "foregroundImage": "./assets/zenaone-logo.jpeg",
         "backgroundColor": "#ffffff"
       }
     },

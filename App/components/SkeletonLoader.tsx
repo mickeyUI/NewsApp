@@ -98,15 +98,13 @@ export function PostCardSkeleton() {
 
   return (
     <View style={styles.card}>
-      <SkeletonBox pulse={pulse} style={styles.cardImage} />
-      <View style={styles.cardBody}>
-        <SkeletonBox pulse={pulse} style={[styles.line, { width: "92%" }]} />
-        <SkeletonBox pulse={pulse} style={[styles.line, { width: "74%" }]} />
-        <SkeletonBox
-          pulse={pulse}
-          style={[styles.lineSm, { width: "100%", marginTop: 4 }]}
-        />
-        <SkeletonBox pulse={pulse} style={[styles.lineSm, { width: "65%" }]} />
+      <View style={styles.cardRow}>
+        <View style={styles.cardBody}>
+          <SkeletonBox pulse={pulse} style={[styles.pill, { width: 84 }]} />
+          <SkeletonBox pulse={pulse} style={[styles.line, { width: "96%" }]} />
+          <SkeletonBox pulse={pulse} style={[styles.line, { width: "78%" }]} />
+        </View>
+        <SkeletonBox pulse={pulse} style={styles.cardThumb} />
       </View>
       <View style={styles.cardFooter}>
         <SkeletonBox pulse={pulse} style={styles.pill} />
@@ -174,23 +172,26 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: "#ffffff",
-    marginHorizontal: 12,
-    marginBottom: 14,
-    borderRadius: 10,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 6,
-    elevation: 3,
+    marginHorizontal: 14,
+    marginBottom: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#eceaf2",
+    gap: 10,
   },
-  cardImage: {
-    width: "100%",
-    height: 150,
-    borderRadius: 0,
+  cardRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+  },
+  cardThumb: {
+    width: 90,
+    height: 90,
+    borderRadius: 10,
   },
   cardBody: {
-    padding: 10,
+    flex: 1,
     gap: 8,
   },
   line: {
@@ -205,9 +206,7 @@ const styles = StyleSheet.create({
   cardFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingHorizontal: 10,
-    paddingBottom: 12,
-    paddingTop: 4,
+    paddingTop: 2,
   },
   pill: {
     height: 10,

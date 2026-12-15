@@ -8,8 +8,12 @@ import {
   Platform,
 } from "react-native";
 import React, { useState, useEffect } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { signOut } from "@react-native-firebase/auth";
 import { auth } from "../config/firebaseConfig";
+import { refreshPreferredCategories } from "../hooks/fireStoreOperations";
+import { clearLocalPersonalization } from "../hooks/userPersonalization";
+import { getContext } from "../hooks/context";
 import { useNavigation } from "@react-navigation/native";
 import {
   User,
@@ -22,6 +26,7 @@ import {
 
 const Profile = () => {
   const navigation = useNavigation<any>();
+  const { refreshUnreadCount } = getContext();
   const [darkMode, setDarkMode] = useState(false);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -36,6 +41,18 @@ const Profile = () => {
   const handleSignOut = async () => {
     try {
       await signOut(auth);
+      await Promise.all([
+        AsyncStorage.multiRemove([
+          "viewIds",
+          "readIds",
+          "recentSearches",
+          "appNotifications",
+          "searchSuggestionCounts",
+        ]),
+        clearLocalPersonalization(),
+        refreshPreferredCategories(),
+      ]);
+      await refreshUnreadCount();
       navigation.reset({
         index: 0,
         routes: [{ name: "SplashScreen" }],

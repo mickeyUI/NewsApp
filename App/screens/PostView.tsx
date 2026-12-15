@@ -28,6 +28,11 @@ import {
 import { db } from "../config/firebaseConfig";
 import { incrementUniqueReads } from "../hooks/fireStoreOperations";
 import { isPostSaved, toggleSavedPost } from "../hooks/savedPosts";
+import {
+  getPreferredLanguage,
+  recordPostEngagement,
+  setPreferredLanguage,
+} from "../hooks/userPersonalization";
 import { RootStackParamList } from "../navigation/types";
 import { FadeInView, PostViewSkeleton } from "../components/SkeletonLoader";
 
@@ -89,9 +94,10 @@ export default function PostView() {
 
     const loadPost = async () => {
       try {
-        const [snapshot, alreadySaved] = await Promise.all([
+        const [snapshot, alreadySaved, savedLang] = await Promise.all([
           getDoc(doc(db, "posts", postId)),
           isPostSaved(postId),
+          getPreferredLanguage(),
         ]);
 
         if (!alive) return;
@@ -102,14 +108,22 @@ export default function PostView() {
         }
 
         const data: any = snapshot.data();
-        const initialLang = normalizeLanguage(data.originalLanguage);
         const amharic = data.textAm || data.originalText || "";
         const english = data.textEn || data.originalText || "";
+        const fallbackLang = normalizeLanguage(data.originalLanguage);
+        const initialLang =
+          savedLang === "en" && english
+            ? "en"
+            : savedLang === "am" && amharic
+              ? "am"
+              : fallbackLang;
 
-        setPost({ id: postId, ...data });
+        const fullPost = { id: postId, ...data };
+        setPost(fullPost);
         setLang(initialLang);
         setContent(initialLang === "en" ? english : amharic);
         setSaved(alreadySaved);
+        void recordPostEngagement(fullPost, 1);
       } catch (err) {
         console.error("Failed to load post:", err);
         if (alive) setError("Couldn't load this article.");
@@ -141,9 +155,11 @@ export default function PostView() {
     if (showingEnglish) {
       setContent(amharicText);
       setLang("am");
+      void setPreferredLanguage("am");
     } else {
       setContent(englishText);
       setLang("en");
+      void setPreferredLanguage("en");
     }
   };
 

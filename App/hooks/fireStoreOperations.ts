@@ -15,6 +15,7 @@ import {
   getDoc,
 } from "@react-native-firebase/firestore";
 import { auth, db } from "../config/firebaseConfig";
+import { AffinityMap, getAffinitySnapshot } from "./userPersonalization";
 
 // Firestore reads normally settle quickly, but when the device is offline or a
 // query can't be served the promise can stay pending for a long time. Every
@@ -221,30 +222,76 @@ export const refreshPreferredCategories = async () => {
   }
 };
 
-const computeScore = (post: any) => {
+const BREAKING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const BREAKING_SCORE_BOOST = 0.15;
+const SOURCE_REPEAT_PENALTY = 0.08;
+
+const normalizeKey = (value: unknown) =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
+
+const isWithinBreakingWindow = (post: any, now = Date.now()) => {
+  if (!post?.isBreaking) return false;
+  const timestamp = new Date(post.postedAt ?? post.scrapedAt ?? 0).getTime();
+  if (Number.isNaN(timestamp) || timestamp <= 0) return false;
+  return now - timestamp <= BREAKING_WINDOW_MS;
+};
+
+const computeScore = (
+  post: any,
+  preferredSet: Set<string>,
+  affinity: AffinityMap,
+  maxCategoryAffinity: number,
+  maxSourceAffinity: number,
+) => {
   const now = Date.now();
+  const postCategory = normalizeKey(post.category);
+  const categoryScore = postCategory && preferredSet.has(postCategory) ? 1 : 0;
 
-  const categoryScore = preferredCategories.includes(post.category) ? 1 : 0;
+  // Implicit affinity from past reads & bookmarks (0..1)
+  const rawCatAffinity = postCategory ? (affinity.categories[postCategory] ?? 0) : 0;
+  const categoryAffinityScore =
+    maxCategoryAffinity > 0 ? rawCatAffinity / maxCategoryAffinity : 0;
 
-  // 2. Importance (1-3)
-  const importanceScore = (post.importance - 1) / 2;
+  const sourceKey = normalizeKey(
+    post.channelSource && post.channelSource !== "unknown"
+      ? post.channelSource
+      : post.channelUsername,
+  );
+  const rawSrcAffinity = sourceKey ? (affinity.sources[sourceKey] ?? 0) : 0;
+  const sourceAffinityScore =
+    maxSourceAffinity > 0 ? rawSrcAffinity / maxSourceAffinity : 0;
+
+  // 2. Importance (1-3), clamped 0..1
+  const importance = Number(post.importance ?? 1);
+  const importanceScore = Number.isNaN(importance)
+    ? 0
+    : Math.max(0, Math.min(1, (importance - 1) / 2));
 
   // 3. Recency (0-7 days)
-  const posted = new Date(post.postedAt).getTime();
-  const ageHours = (now - posted) / (1000 * 60 * 60);
+  const posted = new Date(post.postedAt ?? post.scrapedAt ?? 0).getTime();
+  const ageHours = Number.isNaN(posted) ? 24 * 7 : (now - posted) / (1000 * 60 * 60);
+  const recencyScore = Math.max(0, Math.min(1, 1 - ageHours / (24 * 7)));
 
-  const recencyScore = Math.max(0, 1 - ageHours / (24 * 7));
+  // 4. Views & Reads (normalized 0..1 so viral posts don't drown out preferences)
+  const views = Math.max(0, Number(post.views ?? 0) || 0);
+  const reads = Math.max(0, Number(post.read ?? 0) || 0);
+  const viewScore = Math.min(1, Math.log10(views + 1) / 4);
+  const readScore = Math.min(1, Math.log10(reads + 1) / 3);
 
-  // 4. Views
-  const viewScore = Math.log10(post.views + 1);
-  const readScore = Math.log10(post.read + 1);
-  const score =
+  const breakingBoost = isWithinBreakingWindow(post, now)
+    ? BREAKING_SCORE_BOOST
+    : 0;
+
+  return (
     categoryScore * 0.4 +
-    importanceScore * 0.3 +
+    categoryAffinityScore * 0.25 +
+    sourceAffinityScore * 0.1 +
+    importanceScore * 0.25 +
     recencyScore * 0.2 +
     viewScore * 0.1 +
-    readScore * 0.3;
-  return score;
+    readScore * 0.2 +
+    breakingBoost
+  );
 };
 
 type PullFeedOptions = {
@@ -274,7 +321,19 @@ export const pullFeed = async (
     await refreshPreferredCategories();
   }
 
-  const viewedIds = ignoreViewed ? [] : await getFromStorage("viewIds");
+  const [viewedIds, affinity] = await Promise.all([
+    ignoreViewed ? Promise.resolve([]) : getFromStorage("viewIds"),
+    getAffinitySnapshot(),
+  ]);
+  const preferredSet = new Set(
+    preferredCategories.map(normalizeKey).filter(Boolean),
+  );
+  const maxCategoryAffinity = Math.max(
+    0,
+    ...Object.values(affinity.categories),
+  );
+  const maxSourceAffinity = Math.max(0, ...Object.values(affinity.sources));
+
   const scoredList: any[] = [];
   let pages = 0;
 
@@ -323,7 +382,13 @@ export const pullFeed = async (
       scoredList.push({
         id: doc.id,
         ...data,
-        score: computeScore(data),
+        score: computeScore(
+          data,
+          preferredSet,
+          affinity,
+          maxCategoryAffinity,
+          maxSourceAffinity,
+        ),
       });
     }
 
@@ -334,7 +399,27 @@ export const pullFeed = async (
 
   scoredList.sort((a, b) => b.score - a.score);
 
-  return scoredList.slice(0, targetCount);
+  // Source diversity: gently penalize repeated posts from the same channel
+  const sourceCounts: Record<string, number> = {};
+  const diversified = scoredList.map((item) => {
+    const srcKey = normalizeKey(
+      item.channelSource && item.channelSource !== "unknown"
+        ? item.channelSource
+        : item.channelUsername,
+    );
+    const seen = srcKey ? (sourceCounts[srcKey] ?? 0) : 0;
+    if (srcKey) {
+      sourceCounts[srcKey] = seen + 1;
+    }
+    return {
+      ...item,
+      score: item.score - seen * SOURCE_REPEAT_PENALTY,
+    };
+  });
+
+  diversified.sort((a, b) => b.score - a.score);
+
+  return diversified.slice(0, targetCount);
 };
 
 // Search ---------------------------------------------------------------------
@@ -422,6 +507,33 @@ export const loadSearchCorpus = async (force = false): Promise<any[]> => {
   }
 };
 
+export const loadBreakingNews = async (
+  maxItems = 5,
+  options: ReadOptions = {},
+): Promise<any[]> => {
+  const q = query(
+    collection(db, "posts"),
+    where("published", "==", true),
+    orderBy("postedAt", "desc"),
+    limit(40),
+  );
+
+  const querySnapshot = await readQuery(
+    q,
+    "Timed out loading breaking news.",
+    options,
+  );
+
+  const now = Date.now();
+  return querySnapshot.docs
+    .map((snapshotDoc: any) => ({
+      id: snapshotDoc.id,
+      ...snapshotDoc.data(),
+    }))
+    .filter((post: any) => isWithinBreakingWindow(post, now))
+    .slice(0, maxItems);
+};
+
 // loads the first page of the feed without building the whole search corpus
 export const loadLatestPosts = async (
   count = 12,
@@ -446,35 +558,202 @@ export const loadLatestPosts = async (
   }));
 };
 
-const normalizeText = (value: unknown) =>
-  typeof value === "string" ? value.normalize("NFC").toLowerCase() : "";
+// Amharic homophone normalization so interchangeable Fidel characters match
+const AMHARIC_HOMOPHONE_GROUPS: string[][] = [
+  ["ሀ", "ሐ", "ኀ", "ሃ", "ሓ", "ኃ", "ኻ"],
+  ["ሁ", "ሑ", "ኁ", "ኹ"],
+  ["ሂ", "ሒ", "ኂ", "ኺ"],
+  ["ሄ", "ሔ", "ኄ", "ኼ"],
+  ["ህ", "ሕ", "ኅ", "ኽ"],
+  ["ሆ", "ሖ", "ኆ", "ኾ"],
+  ["ሰ", "ሠ"],
+  ["ሱ", "ሡ"],
+  ["ሲ", "ሢ"],
+  ["ሳ", "ሣ"],
+  ["ሴ", "ሤ"],
+  ["ስ", "ሥ"],
+  ["ሶ", "ሦ"],
+  ["አ", "ዐ", "ኣ", "ዓ"],
+  ["ኡ", "ዑ"],
+  ["ኢ", "ዒ"],
+  ["ኤ", "ዔ"],
+  ["እ", "ዕ"],
+  ["ኦ", "ዖ"],
+  ["ጸ", "ፀ"],
+  ["ጹ", "ፁ"],
+  ["ጺ", "ፂ"],
+  ["ጻ", "ፃ"],
+  ["ጼ", "ፄ"],
+  ["ጽ", "ፅ"],
+  ["ጾ", "ፆ"],
+];
 
-const scorePost = (post: any, tokens: string[], phrase: string) => {
+const AMHARIC_CHAR_MAP: Record<string, string> = {};
+for (const group of AMHARIC_HOMOPHONE_GROUPS) {
+  const canonical = group[0];
+  for (const ch of group) {
+    AMHARIC_CHAR_MAP[ch] = canonical;
+  }
+}
+
+const normalizeText = (value: unknown): string => {
+  if (typeof value !== "string") return "";
+  const base = value.normalize("NFC").toLowerCase();
+  let out = "";
+  for (const ch of base) {
+    out += AMHARIC_CHAR_MAP[ch] ?? ch;
+  }
+  return out;
+};
+
+const BILINGUAL_GROUPS: string[][] = [
+  ["ethiopia", "ethiopian", "ኢትዮጵያ", "ኢትዮጵያዊ"],
+  ["addis", "አዲስ"],
+  ["ababa", "አበባ"],
+  ["birr", "ብር"],
+  ["bank", "ባንክ"],
+  ["economy", "economic", "ኢኮኖሚ"],
+  ["business", "ንግድ"],
+  ["sports", "sport", "ስፖርት"],
+  ["politics", "political", "ፖለቲካ"],
+  ["health", "ጤና"],
+  ["technology", "tech", "ቴክኖሎጂ"],
+  ["airlines", "airline", "አየር"],
+  ["dollar", "usd", "ዶላር"],
+  ["fuel", "oil", "ነዳጅ"],
+  ["coffee", "ቡና"],
+  ["education", "school", "ትምህርት"],
+  ["university", "ዩኒቨርሲቲ"],
+];
+
+const SYNONYM_MAP = new Map<string, string[]>();
+for (const group of BILINGUAL_GROUPS) {
+  const normalizedGroup = group.map(normalizeText);
+  for (const term of normalizedGroup) {
+    SYNONYM_MAP.set(
+      term,
+      normalizedGroup.filter((other) => other !== term),
+    );
+  }
+}
+
+const tokenizeWords = (text: string): string[] =>
+  text
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word.length >= 2);
+
+const withinEditDistance = (a: string, b: string, maxDist: number): boolean => {
+  if (Math.abs(a.length - b.length) > maxDist) return false;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const curr = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const val = Math.min(
+        curr[j - 1] + 1,
+        prev[j] + 1,
+        prev[j - 1] + cost,
+      );
+      curr.push(val);
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxDist) return false;
+    prev = curr;
+  }
+  return prev[b.length] <= maxDist;
+};
+
+const fuzzyMatchesWords = (token: string, words: string[]): boolean => {
+  if (token.length < 4) return false;
+  const maxDist = token.length >= 7 ? 2 : 1;
+  for (const word of words) {
+    if (word.length < 3) continue;
+    if (word[0] !== token[0] && maxDist === 1) continue;
+    if (withinEditDistance(token, word, maxDist)) return true;
+  }
+  return false;
+};
+
+const scorePost = (post: any, tokens: string[], phrase: string): number => {
   const summary = normalizeText(post.summarizedText);
   const english = normalizeText(post.textEn);
   const amharic = normalizeText(post.textAm);
+  const original = normalizeText(post.originalText);
   const source = normalizeText(post.channelSource);
+  const username = normalizeText(post.channelUsername);
   const category = normalizeText(post.category);
 
-  const matches = (token: string) =>
-    summary.includes(token) ||
-    english.includes(token) ||
-    amharic.includes(token) ||
-    source.includes(token) ||
-    category.includes(token);
+  const summaryWords = tokenizeWords(summary);
+  const summaryWordSet = new Set(summaryWords);
+  const metaWords = tokenizeWords(`${source} ${username} ${category}`);
+  const bodyWords = tokenizeWords(`${english} ${amharic} ${original}`);
 
-  // every token has to appear somewhere, so "abiy addis" doesn't match
-  // posts that only mention one of them
-  if (!tokens.every(matches)) return 0;
-
+  let matchedCount = 0;
   let score = 0;
+
   for (const token of tokens) {
-    if (summary.includes(token)) score += 6;
-    else if (source.includes(token) || category.includes(token)) score += 3;
-    else score += 2;
+    const variants = [token, ...(SYNONYM_MAP.get(token) ?? [])];
+    let tokenPoints = 0;
+
+    for (const v of variants) {
+      const isPrimary = v === token;
+      const weight = isPrimary ? 1 : 0.75;
+
+      if (summaryWordSet.has(v)) {
+        tokenPoints = Math.max(tokenPoints, 9 * weight);
+      } else if (summary.includes(v)) {
+        tokenPoints = Math.max(tokenPoints, 6 * weight);
+      } else if (
+        source.includes(v) ||
+        username.includes(v) ||
+        category.includes(v)
+      ) {
+        tokenPoints = Math.max(tokenPoints, 5 * weight);
+      } else if (
+        english.includes(v) ||
+        amharic.includes(v) ||
+        original.includes(v)
+      ) {
+        tokenPoints = Math.max(tokenPoints, 3 * weight);
+      } else if (
+        isPrimary &&
+        (fuzzyMatchesWords(v, summaryWords) ||
+          fuzzyMatchesWords(v, metaWords))
+      ) {
+        tokenPoints = Math.max(tokenPoints, 4);
+      } else if (isPrimary && fuzzyMatchesWords(v, bodyWords)) {
+        tokenPoints = Math.max(tokenPoints, 2);
+      }
+    }
+
+    if (tokenPoints > 0) {
+      matchedCount += 1;
+      score += tokenPoints;
+    }
   }
 
-  if (phrase.length > 1 && summary.includes(phrase)) score += 8;
+  // Require all tokens for 1-2 word queries? Allow partial match for 2+ words
+  // when at least half the tokens match, while strongly boosting full coverage.
+  const minRequired = tokens.length <= 1 ? 1 : Math.ceil(tokens.length / 2);
+  if (matchedCount < minRequired) return 0;
+
+  const coverage = matchedCount / tokens.length;
+  score += coverage * 10;
+  if (matchedCount === tokens.length && tokens.length > 1) {
+    score += 8;
+  }
+
+  if (phrase.length > 2) {
+    if (summary.includes(phrase)) score += 14;
+    else if (
+      english.includes(phrase) ||
+      amharic.includes(phrase) ||
+      original.includes(phrase)
+    ) {
+      score += 7;
+    }
+  }
 
   return score;
 };
@@ -486,9 +765,100 @@ export const searchPosts = async (rawQuery: string): Promise<any[]> => {
   const tokens = Array.from(new Set(phrase.split(/\s+/).filter(Boolean)));
   const corpus = await loadSearchCorpus();
 
-  return corpus
-    .filter((post) => scorePost(post, tokens, phrase) > 0)
-    .sort((a, b) =>
-      String(b.postedAt ?? "").localeCompare(String(a.postedAt ?? "")),
-    );
+  const scored: { post: any; score: number }[] = [];
+  for (const post of corpus) {
+    const score = scorePost(post, tokens, phrase);
+    if (score > 0) {
+      scored.push({ post, score });
+    }
+  }
+
+  return scored
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(b.post.postedAt ?? "").localeCompare(
+        String(a.post.postedAt ?? ""),
+      );
+    })
+    .map((entry) => entry.post);
+};
+
+const TRENDING_SEED_TERMS = [
+  "Ethiopia",
+  "Ethiopian Airlines",
+  "Addis Ababa",
+  "National Bank",
+  "Telebirr",
+  "Economy",
+  "Politics",
+  "Sports",
+  "Business",
+  "Technology",
+  "Health",
+  "International",
+  "Premier League",
+  "Inflation",
+  "Exchange Rate",
+];
+
+const SEARCH_COUNTS_KEY = "searchSuggestionCounts";
+
+export const recordSearchQueryCount = async (raw: string): Promise<void> => {
+  const clean = raw.trim();
+  if (clean.length < 2) return;
+  try {
+    const stored = await AsyncStorage.getItem(SEARCH_COUNTS_KEY);
+    const counts: Record<string, number> = stored ? JSON.parse(stored) : {};
+    const key = clean.toLowerCase();
+    counts[key] = (counts[key] ?? 0) + 1;
+    await AsyncStorage.setItem(SEARCH_COUNTS_KEY, JSON.stringify(counts));
+  } catch {
+    // ignore storage errors for suggestion bookkeeping
+  }
+};
+
+export const getPopularSearchSuggestions = async (): Promise<
+  { term: string; score: number }[]
+> => {
+  const map = new Map<string, { term: string; score: number }>();
+
+  const bump = (term: string, delta: number) => {
+    const clean = term.trim();
+    if (clean.length < 2) return;
+    const key = clean.toLowerCase();
+    const existing = map.get(key);
+    if (existing) {
+      existing.score += delta;
+    } else {
+      map.set(key, { term: clean, score: delta });
+    }
+  };
+
+  for (const seed of TRENDING_SEED_TERMS) {
+    bump(seed, 3);
+  }
+
+  // Boost terms from already-loaded search corpus (sources, categories, repeated capitalized words)
+  if (searchCorpus) {
+    for (const post of searchCorpus.slice(0, 300)) {
+      if (post.category) bump(String(post.category), 1);
+      if (post.channelSource && post.channelSource !== "unknown") {
+        bump(String(post.channelSource), 1);
+      }
+    }
+  }
+
+  try {
+    const stored = await AsyncStorage.getItem(SEARCH_COUNTS_KEY);
+    if (stored) {
+      const counts: Record<string, number> = JSON.parse(stored);
+      for (const [key, count] of Object.entries(counts)) {
+        bump(key, Number(count) * 5);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return Array.from(map.values()).sort((a, b) => b.score - a.score);
 };

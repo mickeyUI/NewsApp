@@ -126,7 +126,7 @@ export default function SignupScreen() {
         >
           <FadeInView duration={280} offsetY={12}>
             <View style={styles.header}>
-              <Text style={styles.brand}>Ocea</Text>
+              <Text style={styles.brand}>ZENAONE</Text>
               <Text style={styles.title}>Create account</Text>
               <Text style={styles.subtitle}>
                 Sign up to get personalized Ethiopian news and save stories.

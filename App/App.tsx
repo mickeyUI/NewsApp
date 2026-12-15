@@ -6,6 +6,7 @@ import {
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import HomeScreen from "./screens/HomeScreen";
 import Search from "./screens/Search";
 import ProfileScreen from "./screens/ProfileScreen";
@@ -15,6 +16,8 @@ import LoginScreen from "./screens/LoginScreen";
 import OnBoardingScreen from "./screens/OnBoardingScreen";
 import SignupScreen from "./screens/SignupScreen";
 import SavedScreen from "./screens/SavedScreen";
+import NotificationsScreen from "./screens/NotificationsScreen";
+import ForegroundBanner from "./components/ForegroundBanner";
 import { RootStackParamList } from "./navigation/types";
 import { Home, SearchIcon, UserRound } from "lucide-react-native";
 import {
@@ -23,10 +26,13 @@ import {
   onNotificationOpenedApp,
   getInitialNotification,
 } from "@react-native-firebase/messaging";
-import { getApp } from "@react-native-firebase/app";
-import { useEffect, createContext } from "react";
+import { useEffect } from "react";
 import { messaging } from "./config/firebaseConfig";
 import { getContext, NotificationProvider } from "./hooks/context";
+import {
+  addNotification,
+  markNotificationRead,
+} from "./hooks/notificationsStorage";
 
 const TabGroup = createBottomTabNavigator({
   screenOptions: {
@@ -112,6 +118,13 @@ const Stack = createNativeStackNavigator<RootStackParamList>({
         animation: "slide_from_right",
       },
     },
+    Notifications: {
+      screen: NotificationsScreen,
+      options: {
+        headerShown: false,
+        animation: "slide_from_right",
+      },
+    },
     PostView: {
       screen: PostView,
       options: {
@@ -124,63 +137,119 @@ const Stack = createNativeStackNavigator<RootStackParamList>({
 });
 
 const Navigation = createStaticNavigation(Stack);
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+function extractNotificationContent(remoteMessage: any) {
+  const title =
+    remoteMessage?.notification?.title ||
+    (typeof remoteMessage?.data?.title === "string"
+      ? remoteMessage.data.title
+      : "Breaking News");
+  const body =
+    remoteMessage?.notification?.body ||
+    (typeof remoteMessage?.data?.body === "string"
+      ? remoteMessage.data.body
+      : "");
+  const postId =
+    typeof remoteMessage?.data?.postId === "string"
+      ? remoteMessage.data.postId
+      : undefined;
+
+  return {
+    id: remoteMessage?.messageId,
+    title,
+    body,
+    postId,
+  };
+}
+
 function AppContent() {
-  const { setPendingPostId } = getContext();
+  const {
+    setPendingPostId,
+    refreshUnreadCount,
+    foregroundBanner,
+    setForegroundBanner,
+  } = getContext();
+
   useEffect(() => {
-    // foreground setup
-    // const unsubscribeForeground = onMessage(
-    //   messaging,
-    //   async (remoteMessage) => {
-    //     console.log("FOREGROUND:", remoteMessage);
-
-    //     const postId = remoteMessage.data?.postId;
-
-    //     console.log("Post ID:", postId);
-    //   },
-    // );
+    const unsubscribeForeground = onMessage(messaging, async (remoteMessage) => {
+      const payload = extractNotificationContent(remoteMessage);
+      const saved = await addNotification(payload);
+      await refreshUnreadCount();
+      setForegroundBanner(saved);
+    });
 
     const unsubscribeOpened = onNotificationOpenedApp(
       messaging,
-      (remoteMessage) => {
-        const postId = remoteMessage.data?.postId;
-        console.log("OPENED APP:");
-        if (postId) {
-          setPendingPostId(postId);
+      async (remoteMessage) => {
+        const payload = extractNotificationContent(remoteMessage);
+        await addNotification({ ...payload, read: true });
+        await refreshUnreadCount();
+        if (payload.postId) {
+          setPendingPostId(payload.postId);
         }
       },
     );
 
     async function checkInitialNotification() {
-      await subscribeToTopic(messaging, "BreakingNews");
-      console.log("subscribed");
-      const remoteMessage = await getInitialNotification(messaging);
+      try {
+        await subscribeToTopic(messaging, "BreakingNews");
+        const remoteMessage = await getInitialNotification(messaging);
 
-      if (remoteMessage) {
-        console.log("CLOSED APP OPEN:");
-        const postId = remoteMessage.data?.postId;
-        if (postId) {
-          setPendingPostId(postId);
+        if (remoteMessage) {
+          const payload = extractNotificationContent(remoteMessage);
+          await addNotification({ ...payload, read: true });
+          await refreshUnreadCount();
+          if (payload.postId) {
+            setPendingPostId(payload.postId);
+          }
         }
+      } catch (error) {
+        console.warn("Notification listener error:", error);
       }
     }
 
     checkInitialNotification();
 
-    // Cleanup listeners
     return () => {
-      // unsubscribeForeground();
+      unsubscribeForeground();
       unsubscribeOpened();
     };
-  }, []);
+  }, [refreshUnreadCount, setForegroundBanner, setPendingPostId]);
 
-  return <Navigation />;
+  const handleBannerPress = async (item: NonNullable<typeof foregroundBanner>) => {
+    setForegroundBanner(null);
+    await markNotificationRead(item.id);
+    await refreshUnreadCount();
+
+    if (navigationRef.isReady()) {
+      if (item.postId) {
+        navigationRef.navigate("PostView", { postId: item.postId });
+      } else {
+        navigationRef.navigate("Notifications");
+      }
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Navigation ref={navigationRef} />
+      <ForegroundBanner
+        notification={foregroundBanner}
+        onPress={handleBannerPress}
+        onDismiss={() => setForegroundBanner(null)}
+      />
+    </View>
+  );
 }
 
 export default function App() {
   return (
-    <NotificationProvider>
-      <AppContent />
-    </NotificationProvider>
+    <SafeAreaProvider>
+      <NotificationProvider>
+        <AppContent />
+      </NotificationProvider>
+    </SafeAreaProvider>
   );
 }
 

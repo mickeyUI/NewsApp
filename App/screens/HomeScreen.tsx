@@ -5,13 +5,20 @@ import {
   FlatList,
   ActivityIndicator,
   Pressable,
+  Image,
   StyleSheet,
-  ImageBackground,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
-import { pullFeed, incrementViewsForPosts } from "../hooks/fireStoreOperations";
+import { Bell } from "lucide-react-native";
+import {
+  pullFeed,
+  loadBreakingNews,
+  incrementViewsForPosts,
+} from "../hooks/fireStoreOperations";
 import { getContext } from "../hooks/context";
 import PostCard from "../components/PostCard";
+import BreakingNewsCarousel from "../components/BreakingNewsCarousel";
 import { FeedSkeletonList } from "../components/SkeletonLoader";
 import {
   useFonts,
@@ -38,7 +45,7 @@ export default function HomeScreen() {
   const refreshingRef = useRef(false);
   const navigation = useNavigation<any>();
 
-  const { pendingPostId, setPendingPostId } = getContext();
+  const { pendingPostId, setPendingPostId, unreadCount } = getContext();
   useEffect(() => {
     if (!pendingPostId) return;
     navigation.navigate("PostView", { postId: pendingPostId });
@@ -51,10 +58,23 @@ export default function HomeScreen() {
     setLoadMoreError(false);
 
     try {
-      const rankedPosts = await pullFeed(50, { reset: true, forceServer });
+      const [unseenPosts, breaking] = await Promise.all([
+        pullFeed(50, { reset: true, forceServer }),
+        loadBreakingNews(5, { forceServer }).catch(() => []),
+      ]);
+
+      const rankedPosts =
+        unseenPosts.length > 0
+          ? unseenPosts
+          : await pullFeed(50, {
+              reset: true,
+              ignoreViewed: true,
+              forceServer,
+            });
 
       const firstFive = rankedPosts.slice(0, 5);
 
+      setBreakingNews(breaking);
       setProducts(firstFive);
       setQueue(rankedPosts.slice(5));
       setHasMore(true);
@@ -88,7 +108,12 @@ export default function HomeScreen() {
       // If there aren't enough posts waiting, fetch more
       if (currentQueue.length < 10) {
         const newPosts = await pullFeed(50, { forceServer });
-        currentQueue = [...currentQueue, ...newPosts];
+        const existingIds = new Set([
+          ...products.map((p) => p.id),
+          ...currentQueue.map((p) => p.id),
+        ]);
+        const uniqueNew = newPosts.filter((p) => !existingIds.has(p.id));
+        currentQueue = [...currentQueue, ...uniqueNew];
       }
 
       // Nothing left to show
@@ -129,18 +154,36 @@ export default function HomeScreen() {
     setRefreshing(true);
 
     try {
-      // Start over from the newest post and include posts the user already
-      // saw, otherwise a refresh would skip the whole visible feed.
-      const rankedPosts = await pullFeed(50, {
-        reset: true,
-        ignoreViewed: true,
-        forceServer: true,
-      });
+      const currentIds = new Set(products.map((post) => post.id));
 
-      const firstFive = rankedPosts.slice(0, 5);
+      const [unseenPosts, breaking] = await Promise.all([
+        pullFeed(50, {
+          reset: true,
+          ignoreViewed: false,
+          forceServer: true,
+        }),
+        loadBreakingNews(5, { forceServer: true }).catch(() => breakingNews),
+      ]);
 
+      // Fall back to all published posts if the user has already seen almost everything
+      const rankedPosts =
+        unseenPosts.length >= 5
+          ? unseenPosts
+          : await pullFeed(50, {
+              reset: true,
+              ignoreViewed: true,
+              forceServer: true,
+            });
+
+      const fresh = rankedPosts.filter((post) => !currentIds.has(post.id));
+      const alreadyShown = rankedPosts.filter((post) => currentIds.has(post.id));
+      const ordered = [...fresh, ...alreadyShown];
+
+      const firstFive = ordered.slice(0, 5);
+
+      setBreakingNews(breaking);
       setProducts(firstFive);
-      setQueue(rankedPosts.slice(5));
+      setQueue(ordered.slice(5));
       setHasMore(true);
       setLoadMoreError(false);
       setFeedError(null);
@@ -168,74 +211,92 @@ export default function HomeScreen() {
       day: "numeric",
     }).format(new Date());
 
-  const BreakingNewsCards = ({ content }: { content: any }) => {
-    if (!content) {
-      return;
-    }
-    return (
-      <View
-        style={{
-          height: 150,
-          backgroundColor: "gray",
-          borderRadius: 30,
-          marginVertical: 20,
-          opacity: 0.8,
-          overflow: "hidden",
-        }}
-      >
-        <ImageBackground
-          source={{ uri: content.headerImage }}
-          style={{ flex: 1, padding: 10 }}
-        >
-          <Text>{content.summarizedText}</Text>
-        </ImageBackground>
+  const TopBar = () => (
+    <View style={Styles.topBar}>
+      <View style={Styles.brandRow}>
+        <Image
+          source={require("../assets/zenaone-logo.jpeg")}
+          style={Styles.brandLogo}
+          resizeMode="contain"
+        />
+        <Text style={Styles.brandTitle}>ZenaOne</Text>
       </View>
-    );
-  };
+      <Pressable
+        onPress={() => navigation.navigate("Notifications")}
+        style={({ pressed }) => [Styles.bellBtn, pressed && { opacity: 0.7 }]}
+        hitSlop={10}
+        accessibilityLabel="Notifications"
+      >
+        <Bell color="#111827" size={22} strokeWidth={2} />
+        {unreadCount > 0 ? (
+          <View style={Styles.unreadBadge}>
+            <Text style={Styles.unreadBadgeText}>
+              {unreadCount > 9 ? "9+" : unreadCount}
+            </Text>
+          </View>
+        ) : null}
+      </Pressable>
+    </View>
+  );
+
+  const SectionHeader = ({ topPadding = 12 }: { topPadding?: number }) => (
+    <View
+      style={[
+        Styles.sectionHeader,
+        { paddingTop: topPadding },
+      ]}
+    >
+      <Text style={Styles.date}>{formatToday()}</Text>
+      <Text style={Styles.feedTitle} numberOfLines={1}>
+        Today's News
+      </Text>
+    </View>
+  );
+
+  const renderPostItem = useCallback(
+    ({ item }: { item: any }) => (
+      <PostCard
+        post={item}
+        onPress={() => navigation.navigate("PostView", { postId: item.id })}
+      />
+    ),
+    [navigation],
+  );
 
   if (loading || (!fontsLoaded && !fontError)) {
     return (
-      <View style={Styles.ParentContainer}>
-        <View style={{ paddingHorizontal: 10, paddingTop: 20, paddingBottom: 12 }}>
-          <Text style={Styles.date}>{formatToday()}</Text>
-          <Text style={Styles.feedTitle} numberOfLines={1}>
-            Todays News
-          </Text>
+      <SafeAreaView style={Styles.ParentContainer} edges={["top"]}>
+        <TopBar />
+        <View style={Styles.feedBody}>
+          <SectionHeader topPadding={14} />
+          <FeedSkeletonList count={3} />
         </View>
-        <FeedSkeletonList count={3} />
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={Styles.ParentContainer}>
-      {/* <ScrollView horizontal={true} style={{ padding: 10, backgroundColor: "", flexDirection: "row", }}>
-        <View style={{height: 40,width: 100,marginHorizontal: 5, backgroundColor: "white", borderRadius: 20,  justifyContent: "center", shadowColor: "black", shadowOffset: {width: 0, height: 4,}, shadowOpacity: 0.3, shadowRadius: 6, elevation: 14,}}>
-          <Text style={{color: "black", textAlign: "center",}}>Sports</Text>
-        </View>
-      </ScrollView> */}
+    <SafeAreaView style={Styles.ParentContainer} edges={["top"]}>
+      <TopBar />
       <FlatList
-        style={{ backgroundColor: "#ededed", flex: 1 }}
+        style={Styles.feedBody}
         ListHeaderComponent={
-          <View
-            style={{ paddingHorizontal: 10, paddingTop: 20, paddingBottom: 20 }}
-          >
-            <BreakingNewsCards content={breakingNews[0]} />
-            <Text style={Styles.date}>{formatToday()}</Text>
-            <Text style={Styles.feedTitle} numberOfLines={1}>
-              Todays News
-            </Text>
+          <View>
+            <BreakingNewsCarousel
+              posts={breakingNews}
+              onPressPost={(post) =>
+                navigation.navigate("PostView", { postId: post.id })
+              }
+            />
+            <SectionHeader topPadding={breakingNews.length > 0 ? 4 : 14} />
           </View>
         }
         data={products}
-        renderItem={({ item }) => (
-          <PostCard
-            post={item}
-            onPress={() =>
-              navigation.navigate("PostView", { postId: item.id })
-            }
-          />
-        )}
+        renderItem={renderPostItem}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        removeClippedSubviews={true}
         ListFooterComponent={
           loadingMore ? (
             <ActivityIndicator style={{ marginVertical: 16 }} />
@@ -278,14 +339,75 @@ export default function HomeScreen() {
         onEndReached={() => loadMore()}
         onEndReachedThreshold={0.2}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const Styles = StyleSheet.create({
   ParentContainer: {
     flex: 1,
-    backgroundColor: "#1a191911",
+    backgroundColor: "#ffffff",
+  },
+  feedBody: {
+    flex: 1,
+    backgroundColor: "#f6f5f8",
+  },
+  sectionHeader: {
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    gap: 2,
+  },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: "#ffffff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#f1f0f5",
+  },
+  brandRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  brandLogo: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+  },
+  brandTitle: {
+    fontFamily: "Manrope_800ExtraBold",
+    fontSize: 22,
+    letterSpacing: -0.4,
+    color: "#111827",
+  },
+  bellBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unreadBadge: {
+    position: "absolute",
+    top: 3,
+    right: 2,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: "#e11d48",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: "#ffffff",
+  },
+  unreadBadgeText: {
+    color: "#ffffff",
+    fontSize: 9,
+    fontWeight: "800",
   },
   emptyState: {
     alignItems: "center",
@@ -340,16 +462,15 @@ const Styles = StyleSheet.create({
   date: {
     fontFamily: "Manrope_600SemiBold",
     fontSize: 11,
-    letterSpacing: 1.2,
+    letterSpacing: 1.1,
     textTransform: "uppercase",
-    color: "#8a8794",
-    marginBottom: 2,
+    color: "#6b6875",
   },
   feedTitle: {
     fontFamily: "Manrope_800ExtraBold",
-    fontSize: 34,
-    lineHeight: 40,
-    letterSpacing: -1,
-    color: "#250e5e",
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.4,
+    color: "#111827",
   },
 });

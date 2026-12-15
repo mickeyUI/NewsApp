@@ -5,6 +5,7 @@ export type RootStackParamList = {
   OnBoardingScreen: undefined;
   TabGroup: undefined;
   SavedPosts: undefined;
+  Notifications: undefined;
   PostView: {
     postId: string;
   };

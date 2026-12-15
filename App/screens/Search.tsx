@@ -13,11 +13,22 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Clock, Inbox, RotateCw, Search, Trash2, X } from "lucide-react-native";
+import {
+  ArrowUpLeft,
+  Clock,
+  Inbox,
+  RotateCw,
+  Search,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react-native";
 import { useFonts, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
 import {
+  getPopularSearchSuggestions,
   loadLatestPosts,
   loadSearchCorpus,
+  recordSearchQueryCount,
   searchPosts,
 } from "../hooks/fireStoreOperations";
 import PostCard from "../components/PostCard";
@@ -48,10 +59,14 @@ export default function SearchScreen() {
   useFonts({ Manrope_800ExtraBold });
 
   const [query, setQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
   const [results, setResults] = useState<any[]>([]);
   const [latestPosts, setLatestPosts] = useState<any[]>([]);
   const [category, setCategory] = useState("All");
   const [recent, setRecent] = useState<string[]>([]);
+  const [popularTerms, setPopularTerms] = useState<
+    { term: string; score: number }[]
+  >([]);
   const [loading, setLoading] = useState(false);
   const [latestLoading, setLatestLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,8 +76,10 @@ export default function SearchScreen() {
   const requestRef = useRef(0);
   const trimmedQuery = query.trim();
   const isTyping = trimmedQuery.length > 0;
-  const isSearching = trimmedQuery.length >= MIN_QUERY_LENGTH;
-  const isBrowsingCategory = !isTyping && category !== "All";
+  const canSubmit = trimmedQuery.length >= MIN_QUERY_LENGTH;
+  const hasSubmittedSearch = submittedQuery.length >= MIN_QUERY_LENGTH;
+  const isShowingSuggestions = isTyping && !hasSubmittedSearch;
+  const isBrowsingCategory = !isTyping && !hasSubmittedSearch && category !== "All";
 
   const normalizeCategory = (value: unknown) =>
     (value ?? "").toString().toLowerCase().trim();
@@ -127,7 +144,11 @@ export default function SearchScreen() {
     loadLatest();
 
     (async () => {
-      const stored = await AsyncStorage.getItem(RECENT_KEY);
+      const [stored, popular] = await Promise.all([
+        AsyncStorage.getItem(RECENT_KEY),
+        getPopularSearchSuggestions(),
+      ]);
+      setPopularTerms(popular);
       if (!stored) return;
       try {
         const parsed = JSON.parse(stored);
@@ -149,6 +170,10 @@ export default function SearchScreen() {
       if (requestRef.current !== requestId) return;
       setResults(found);
       setError(null);
+      const refreshedPopular = await getPopularSearchSuggestions();
+      if (requestRef.current === requestId) {
+        setPopularTerms(refreshedPopular);
+      }
     } catch (err: any) {
       console.warn("Search failed:", err?.message ?? err);
       if (requestRef.current !== requestId) return;
@@ -159,24 +184,11 @@ export default function SearchScreen() {
     }
   }, []);
 
-  // debounced search-as-you-type
-  useEffect(() => {
-    if (trimmedQuery.length < MIN_QUERY_LENGTH) {
-      requestRef.current += 1;
-      setResults([]);
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    const timer = setTimeout(() => runSearch(trimmedQuery), DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [trimmedQuery, runSearch]);
-
   const rememberSearch = useCallback((value: string) => {
     const clean = value.trim();
     if (!clean) return;
 
+    void recordSearchQueryCount(clean);
     setRecent((previous) => {
       const next = [
         clean,
@@ -189,25 +201,44 @@ export default function SearchScreen() {
     });
   }, []);
 
-  const submitSearch = () => {
-    if (!isSearching) return;
+  const submitSearch = (overrideQuery?: string) => {
+    const target = (overrideQuery ?? trimmedQuery).trim();
+    if (target.length < MIN_QUERY_LENGTH) return;
     Keyboard.dismiss();
-    rememberSearch(trimmedQuery);
-    runSearch(trimmedQuery);
+    if (category !== "All") setCategory("All");
+    setQuery(target);
+    setSubmittedQuery(target);
+    rememberSearch(target);
+    void runSearch(target);
   };
 
   const clearQuery = () => {
     requestRef.current += 1;
     setQuery("");
+    setSubmittedQuery("");
     setResults([]);
     setLoading(false);
     setError(null);
   };
 
-  const openPost = (post: any) => {
-    if (isSearching) rememberSearch(trimmedQuery);
-    navigation.navigate("PostView", { postId: post.id });
-  };
+  const openPost = useCallback(
+    (post: any) => {
+      if (hasSubmittedSearch) rememberSearch(submittedQuery);
+      navigation.navigate("PostView", { postId: post.id });
+    },
+    [hasSubmittedSearch, navigation, rememberSearch, submittedQuery],
+  );
+
+  const renderPostItem = useCallback(
+    ({ item }: { item: any }) => (
+      <PostCard
+        post={item}
+        onPress={() => openPost(item)}
+        timeStyle={hasSubmittedSearch ? "relative" : "absolute"}
+      />
+    ),
+    [hasSubmittedSearch, openPost],
+  );
 
   const clearRecent = () => {
     setRecent([]);
@@ -217,9 +248,9 @@ export default function SearchScreen() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      if (isSearching) {
+      if (hasSubmittedSearch) {
         await loadSearchCorpus(true);
-        await runSearch(trimmedQuery);
+        await runSearch(submittedQuery);
       } else if (isBrowsingCategory) {
         await loadCategoryPosts(category, true);
       } else {
@@ -244,10 +275,48 @@ export default function SearchScreen() {
     );
   }, [latestPosts, category]);
 
+  const suggestions = useMemo(() => {
+    if (!isShowingSuggestions) return [];
+    const lower = trimmedQuery.toLowerCase();
+    const seen = new Set<string>();
+    const combined: { term: string; score: number; isRecent: boolean }[] = [];
+
+    for (const item of recent) {
+      const key = item.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push({ term: item, score: 1000, isRecent: true });
+    }
+
+    for (const item of popularTerms) {
+      const key = item.term.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push({ term: item.term, score: item.score, isRecent: false });
+    }
+
+    const ranked = combined
+      .map((entry) => {
+        const t = entry.term.toLowerCase();
+        let tier = 0;
+        if (t.startsWith(lower)) tier = 3;
+        else if (t.includes(` ${lower}`)) tier = 2;
+        else if (t.includes(lower)) tier = 1;
+        return { ...entry, tier };
+      })
+      .filter((entry) => entry.tier > 0)
+      .sort((a, b) => {
+        if (b.tier !== a.tier) return b.tier - a.tier;
+        return b.score - a.score;
+      });
+
+    return ranked.slice(0, 8);
+  }, [isShowingSuggestions, popularTerms, recent, trimmedQuery]);
+
   // Reset pagination whenever the query, filter or result set changes.
   useEffect(() => {
     setVisibleCount(RESULTS_PAGE_SIZE);
-  }, [trimmedQuery, category, results]);
+  }, [submittedQuery, category, results]);
 
   const visibleResults = useMemo(
     () => filteredResults.slice(0, visibleCount),
@@ -257,27 +326,25 @@ export default function SearchScreen() {
   const hasMoreResults = visibleResults.length < filteredResults.length;
 
   const loadMoreResults = () => {
-    if ((!isTyping && !isBrowsingCategory) || !hasMoreResults) return;
+    if ((!hasSubmittedSearch && !isBrowsingCategory) || !hasMoreResults) return;
     setVisibleCount((count) =>
       Math.min(count + RESULTS_PAGE_SIZE, filteredResults.length),
     );
   };
 
-  const data = isTyping || isBrowsingCategory ? visibleResults : latest;
+  const data = hasSubmittedSearch || isBrowsingCategory ? visibleResults : latest;
 
-  const listHeader = isTyping ? (
+  const listHeader = hasSubmittedSearch ? (
     <View style={styles.resultsHeader}>
       <Text style={styles.resultsCount}>
-        {!isSearching
-          ? "Keep typing…"
-          : loading
-            ? "Searching…"
-            : `${filteredResults.length} ${
-                filteredResults.length === 1 ? "result" : "results"
-              }`}
+        {loading
+          ? "Searching…"
+          : `${filteredResults.length} ${
+              filteredResults.length === 1 ? "result" : "results"
+            }`}
       </Text>
       <Text style={styles.resultsFor} numberOfLines={1}>
-        for “{trimmedQuery}”
+        for “{submittedQuery}”
         {category === "All" ? "" : ` in ${category}`}
       </Text>
     </View>
@@ -301,11 +368,7 @@ export default function SearchScreen() {
             {recent.map((item) => (
               <Pressable
                 key={item}
-                onPress={() => {
-                  setQuery(item);
-                  rememberSearch(item);
-                  Keyboard.dismiss();
-                }}
+                onPress={() => submitSearch(item)}
                 style={({ pressed }) => [
                   styles.recentChip,
                   pressed && styles.pressed,
@@ -330,19 +393,7 @@ export default function SearchScreen() {
   );
 
   const listEmpty = (() => {
-    if (isTyping) {
-      if (!isSearching) {
-        return (
-          <View style={styles.state}>
-            <Search color="#b9b6c2" size={34} />
-            <Text style={styles.stateTitle}>Keep typing to search</Text>
-            <Text style={styles.stateText}>
-              Enter at least {MIN_QUERY_LENGTH} characters — a name, topic or
-              source.
-            </Text>
-          </View>
-        );
-      }
+    if (hasSubmittedSearch) {
       if (loading) {
         return <FeedSkeletonList count={3} />;
       }
@@ -353,7 +404,7 @@ export default function SearchScreen() {
             <Text style={styles.stateTitle}>Something went wrong</Text>
             <Text style={styles.stateText}>{error}</Text>
             <Pressable
-              onPress={() => runSearch(trimmedQuery)}
+              onPress={() => runSearch(submittedQuery)}
               style={({ pressed }) => [
                 styles.retryBtn,
                 pressed && styles.pressed,
@@ -368,7 +419,9 @@ export default function SearchScreen() {
       return (
         <View style={styles.state}>
           <Inbox color="#b9b6c2" size={34} />
-          <Text style={styles.stateTitle}>No results for “{trimmedQuery}”</Text>
+          <Text style={styles.stateTitle}>
+            No results for “{submittedQuery}”
+          </Text>
           <Text style={styles.stateText}>
             Try a different keyword or category. Amharic and English both work.
           </Text>
@@ -430,8 +483,14 @@ export default function SearchScreen() {
               placeholder="Search news, topics, sources…"
               placeholderTextColor="#9b98a5"
               value={query}
-              onChangeText={setQuery}
-              onSubmitEditing={submitSearch}
+              onChangeText={(text) => {
+                setQuery(text);
+                if (submittedQuery) setSubmittedQuery("");
+                if (text.trim().length > 0 && category !== "All") {
+                  setCategory("All");
+                }
+              }}
+              onSubmitEditing={() => submitSearch()}
               returnKeyType="search"
               autoCorrect={false}
               autoCapitalize="none"
@@ -444,12 +503,12 @@ export default function SearchScreen() {
           </View>
 
           <Pressable
-            onPress={submitSearch}
-            disabled={!isSearching}
+            onPress={() => submitSearch()}
+            disabled={!canSubmit}
             style={({ pressed }) => [
               styles.searchBtn,
-              !isSearching && styles.searchBtnDisabled,
-              pressed && isSearching && styles.pressed,
+              !canSubmit && styles.searchBtnDisabled,
+              pressed && canSubmit && styles.pressed,
             ]}
           >
             <Search color="white" size={20} strokeWidth={2.5} />
@@ -467,7 +526,16 @@ export default function SearchScreen() {
             return (
               <Pressable
                 key={item}
-                onPress={() => setCategory(item)}
+                onPress={() => {
+                  if (query || submittedQuery) {
+                    requestRef.current += 1;
+                    setQuery("");
+                    setSubmittedQuery("");
+                    setResults([]);
+                    setError(null);
+                  }
+                  setCategory(item);
+                }}
                 style={({ pressed }) => [
                   styles.chip,
                   active && styles.chipActive,
@@ -483,40 +551,105 @@ export default function SearchScreen() {
         </ScrollView>
       </View>
 
-      <FlatList
-        style={styles.list}
-        contentContainerStyle={styles.listContent}
-        data={data}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => (
-          <PostCard
-            post={item}
-            onPress={() => openPost(item)}
-            highlightQuery={isSearching ? trimmedQuery : undefined}
-            timeStyle={isSearching ? "relative" : "absolute"}
-          />
-        )}
-        ListHeaderComponent={listHeader}
-        ListEmptyComponent={listEmpty}
-        ListFooterComponent={
-          (isTyping || isBrowsingCategory) && filteredResults.length > 0 ? (
-            <Text style={styles.listFooterText}>
-              {hasMoreResults
-                ? `Showing ${visibleResults.length} of ${filteredResults.length}`
-                : `End of results · ${filteredResults.length} ${
-                    filteredResults.length === 1 ? "post" : "posts"
-                  }`}
-            </Text>
-          ) : null
-        }
-        onEndReached={loadMoreResults}
-        onEndReachedThreshold={0.5}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        showsVerticalScrollIndicator={false}
-      />
+      {isShowingSuggestions ? (
+        <FlatList
+          style={styles.list}
+          contentContainerStyle={styles.suggestionsContent}
+          data={suggestions}
+          keyExtractor={(item) => item.term}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item }) => {
+            const lowerTerm = item.term.toLowerCase();
+            const lowerQuery = trimmedQuery.toLowerCase();
+            const matchIdx = lowerTerm.indexOf(lowerQuery);
+            const before = matchIdx > 0 ? item.term.slice(0, matchIdx) : "";
+            const match =
+              matchIdx >= 0
+                ? item.term.slice(matchIdx, matchIdx + trimmedQuery.length)
+                : "";
+            const after =
+              matchIdx >= 0
+                ? item.term.slice(matchIdx + trimmedQuery.length)
+                : item.term;
+
+            return (
+              <Pressable
+                onPress={() => submitSearch(item.term)}
+                style={({ pressed }) => [
+                  styles.suggestionRow,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {item.isRecent ? (
+                  <Clock color="#8a8794" size={16} />
+                ) : (
+                  <TrendingUp color="#250e5e" size={16} />
+                )}
+
+                <Text style={styles.suggestionText} numberOfLines={1}>
+                  {before}
+                  <Text style={styles.suggestionMatch}>{match}</Text>
+                  {after}
+                </Text>
+
+                <Pressable
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    setQuery(item.term);
+                  }}
+                  hitSlop={10}
+                  style={styles.fillBtn}
+                  accessibilityLabel={`Fill ${item.term}`}
+                >
+                  <ArrowUpLeft color="#8a8794" size={16} />
+                </Pressable>
+              </Pressable>
+            );
+          }}
+          ListEmptyComponent={
+            <View style={styles.state}>
+              <Search color="#b9b6c2" size={32} />
+              <Text style={styles.stateTitle}>Press search to find “{trimmedQuery}”</Text>
+              <Text style={styles.stateText}>
+                Tap the search button or keyboard Search key to see matching stories.
+              </Text>
+            </View>
+          }
+        />
+      ) : (
+        <FlatList
+          style={styles.list}
+          contentContainerStyle={styles.listContent}
+          data={data}
+          keyExtractor={(item) => item.id}
+          renderItem={renderPostItem}
+          initialNumToRender={6}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          removeClippedSubviews={true}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={listEmpty}
+          ListFooterComponent={
+            (hasSubmittedSearch || isBrowsingCategory) &&
+            filteredResults.length > 0 ? (
+              <Text style={styles.listFooterText}>
+                {hasMoreResults
+                  ? `Showing ${visibleResults.length} of ${filteredResults.length}`
+                  : `End of results · ${filteredResults.length} ${
+                      filteredResults.length === 1 ? "post" : "posts"
+                    }`}
+              </Text>
+            ) : null
+          }
+          onEndReached={loadMoreResults}
+          onEndReachedThreshold={0.5}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          showsVerticalScrollIndicator={false}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -604,6 +737,34 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
+  },
+  suggestionsContent: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 24,
+    flexGrow: 1,
+  },
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#eceaf2",
+    backgroundColor: "#ffffff",
+  },
+  suggestionText: {
+    flex: 1,
+    fontSize: 15,
+    color: "#4b5563",
+  },
+  suggestionMatch: {
+    fontWeight: "700",
+    color: "#111827",
+  },
+  fillBtn: {
+    padding: 4,
   },
   listContent: {
     paddingBottom: 24,

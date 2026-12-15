@@ -1,10 +1,13 @@
-import { View, Text, Image } from "react-native";
+import { View, StyleSheet } from "react-native";
 import { useEffect, useRef } from "react";
+import LottieView from "lottie-react-native";
 import { onAuthStateChanged } from "@react-native-firebase/auth";
 import { useNavigation } from "@react-navigation/native";
 import { auth } from "../config/firebaseConfig";
 import { navigateAfterAuth } from "../hooks/authRouting";
 import { getContext } from "../hooks/context";
+
+const MIN_SPLASH_MS = 1600;
 
 export default function SplashScreen() {
   const { pendingPostId, setPendingPostId } = getContext();
@@ -12,86 +15,72 @@ export default function SplashScreen() {
   pendingRef.current = pendingPostId;
 
   const navigation = useNavigation<any>();
+  const mountedAtRef = useRef(Date.now());
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      try {
-        if (user) {
-          await navigateAfterAuth(
-            navigation,
-            user.uid,
-            pendingRef.current,
-            setPendingPostId,
-          );
-        } else {
-          navigation.reset({
-            index: 0,
-            routes: [{ name: "SignupScreen" }],
-          });
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      const elapsed = Date.now() - mountedAtRef.current;
+      const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
+
+      timer = setTimeout(async () => {
+        if (!active) return;
+        try {
+          if (user) {
+            await navigateAfterAuth(
+              navigation,
+              user.uid,
+              pendingRef.current,
+              setPendingPostId,
+            );
+          } else {
+            navigation.reset({
+              index: 0,
+              routes: [{ name: "SignupScreen" }],
+            });
+          }
+        } catch (error) {
+          console.error("error on splashscreen", error);
+          if (active) {
+            navigation.reset({
+              index: 0,
+              routes: [{ name: "LoginScreen" }],
+            });
+          }
         }
-      } catch (error) {
-        console.error("error on splashscreen", error);
-        navigation.reset({
-          index: 0,
-          routes: [{ name: "LoginScreen" }],
-        });
-      }
+      }, remaining);
     });
 
-    return unsubscribe;
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
   }, [navigation, setPendingPostId]);
 
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: "center",
-        alignItems: "center",
-        gap: 30,
-        backgroundColor: "#14141d",
-      }}
-    >
-      <View
-        style={{
-          backgroundColor: "black",
-          height: 200,
-          width: 200,
-          justifyContent: "center",
-          alignItems: "center",
-          borderRadius: 100,
-          shadowColor: "white",
-          shadowOffset: { width: 0, height: 0 },
-          shadowOpacity: 0.6,
-          shadowRadius: 6,
-          elevation: 34,
-        }}
-      >
-        <View
-          style={{
-            overflow: "hidden",
-            borderRadius: 100,
-            height: 200,
-            width: 200,
-          }}
-        >
-          <Image
-            source={require("../assets/icon.png")}
-            style={{ width: 200, height: 200 }}
-          />
-        </View>
-      </View>
-
-      <Text
-        style={{
-          color: "white",
-          fontSize: 25,
-          fontWeight: "300",
-          width: 200,
-          textAlign: "center",
-        }}
-      >
-        Stay Informed with us
-      </Text>
+    <View style={styles.container}>
+      <LottieView
+        source={require("../assets/zenaone_splash.json")}
+        autoPlay
+        loop={false}
+        style={styles.lottie}
+      />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#ffffff",
+  },
+  lottie: {
+    width: 280,
+    height: 280,
+  },
+});

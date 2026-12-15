@@ -1,20 +1,51 @@
-import { createContext, useContext, useState, ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  ReactNode,
+} from "react";
+import {
+  AppNotification,
+  getUnreadNotificationCount,
+} from "./notificationsStorage";
 
 type NotificationContextType = {
   pendingPostId: string | null;
   setPendingPostId: (id: string | null) => void;
+  unreadCount: number;
+  refreshUnreadCount: () => Promise<void>;
+  foregroundBanner: AppNotification | null;
+  setForegroundBanner: (item: AppNotification | null) => void;
 };
 
-const NotificationContext = createContext<NotificationContextType | any>(null);
+const NotificationContext = createContext<NotificationContextType | null>(null);
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [pendingPostId, setPendingPostId] = useState<string | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [foregroundBanner, setForegroundBanner] =
+    useState<AppNotification | null>(null);
+
+  const refreshUnreadCount = useCallback(async () => {
+    const count = await getUnreadNotificationCount();
+    setUnreadCount(count);
+  }, []);
+
+  useEffect(() => {
+    void refreshUnreadCount();
+  }, [refreshUnreadCount]);
 
   return (
     <NotificationContext.Provider
       value={{
         pendingPostId,
         setPendingPostId,
+        unreadCount,
+        refreshUnreadCount,
+        foregroundBanner,
+        setForegroundBanner,
       }}
     >
       {children}

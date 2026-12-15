@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { recordPostEngagement } from "./userPersonalization";
 
 // Saved posts are stored as snapshots so the Saved screen works offline and
 // doesn't need one Firestore read per bookmark. The full document is kept on
@@ -40,5 +41,8 @@ export const toggleSavedPost = async (post: any): Promise<boolean> => {
     : [post, ...posts];
 
   await AsyncStorage.setItem(SAVED_KEY, JSON.stringify(next));
+  if (!exists) {
+    void recordPostEngagement(post, 2);
+  }
   return !exists;
 };

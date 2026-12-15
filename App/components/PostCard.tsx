@@ -1,32 +1,34 @@
-import { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
-  View,
-  Text,
-  Pressable,
   Image,
+  Pressable,
   StyleSheet,
+  Text,
+  View,
 } from "react-native";
-import { Eye, BookOpen, Rss } from "lucide-react-native";
+import { BookOpen, Eye } from "lucide-react-native";
+import {
+  getCachedPreferredLanguage,
+  getPreferredLanguage,
+} from "../hooks/userPersonalization";
 
 type Props = {
   post: any;
   onPress: () => void;
-  highlightQuery?: string;
   timeStyle?: "absolute" | "relative";
 };
-
-const escapeRegExp = (value: string) =>
-  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const formatDate = (dateString?: string) => {
   if (!dateString) return "";
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return "";
   return new Intl.DateTimeFormat("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   }).format(date);
 };
 
@@ -48,42 +50,50 @@ const timeAgo = (dateString?: string) => {
   return formatDate(dateString);
 };
 
-function Highlighted({ text, query }: { text?: string; query?: string }) {
-  const value = typeof text === "string" ? text : "";
-  const trimmed = query?.trim();
-
-  if (!trimmed) return <>{value}</>;
-
-  const tokens = Array.from(new Set(trimmed.split(/\s+/).filter(Boolean))).map(
-    escapeRegExp,
-  );
-
-  if (tokens.length === 0) return <>{value}</>;
-
-  const parts = value.split(new RegExp(`(${tokens.join("|")})`, "gi"));
-
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <Text key={index} style={styles.highlight}>
-            {part}
-          </Text>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  );
-}
-
-export default function PostCard({
+function PostCard({
   post,
   onPress,
-  highlightQuery,
-  timeStyle = "absolute",
+  timeStyle = "relative",
 }: Props) {
+  const [preferredLang, setPreferredLang] = useState<"am" | "en" | null>(
+    getCachedPreferredLanguage,
+  );
+
+  useEffect(() => {
+    if (preferredLang !== null) return;
+    let alive = true;
+    void getPreferredLanguage().then((lang) => {
+      if (alive && lang) setPreferredLang(lang);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [preferredLang]);
+
   const dateSource = post.postedAt ?? post.scrapedAt;
+  const sourceLabel =
+    post.channelSource && post.channelSource !== "unknown"
+      ? post.channelSource
+      : post.channelUsername || "News";
+  const headlineText = post.summarizedText || post.originalText || "";
+  const fallbackEnglish = (post.originalLanguage ?? "")
+    .toLowerCase()
+    .startsWith("en");
+  const useEnglish =
+    preferredLang === "en"
+      ? Boolean(post.textEn || post.originalText)
+      : preferredLang === "am"
+        ? !post.textAm && !post.originalText && Boolean(post.textEn)
+        : fallbackEnglish;
+  const rawBody =
+    (useEnglish
+      ? post.textEn || post.originalText || post.textAm
+      : post.textAm || post.originalText || post.textEn) || "";
+  const bodyPreview =
+    rawBody.trim() && rawBody.trim() !== headlineText.trim()
+      ? rawBody.trim()
+      : "";
+
   const scale = useRef(new Animated.Value(1)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(8)).current;
@@ -139,122 +149,130 @@ export default function PostCard({
         onPress={onPress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        style={({ pressed }) => (pressed ? styles.pressed : undefined)}
+        style={({ pressed }) => [styles.pressable, pressed && styles.pressed]}
       >
-        {post.headerImage ? (
-          <Image
-            source={{ uri: post.headerImage }}
-            resizeMode="cover"
-            style={styles.image}
-          />
-        ) : null}
-
-        <View style={styles.textContainer}>
-          <Text style={styles.title} numberOfLines={2}>
-            <Highlighted text={post.summarizedText} query={highlightQuery} />
-          </Text>
-          {post.originalText ? (
-            <Text numberOfLines={2} style={styles.excerpt}>
-              {post.originalText}
+        <View style={styles.mainRow}>
+          <View style={styles.leftColumn}>
+            <Text style={styles.sourceText} numberOfLines={1}>
+              {sourceLabel}
             </Text>
-          ) : null}
-        </View>
 
-        <View style={styles.metrics}>
-          <View style={styles.metric}>
-            <Eye color="gray" size={13} strokeWidth={2} />
-            <Text style={styles.metricText}>{post.views ?? 0}</Text>
+            <Text style={styles.title}>{headlineText}</Text>
+
+            {bodyPreview ? (
+              <Text style={styles.bodyPreview} numberOfLines={3}>
+                {bodyPreview}
+              </Text>
+            ) : null}
           </View>
-          <View style={styles.metric}>
-            <BookOpen color="gray" size={13} strokeWidth={2} />
-            <Text style={styles.metricText}>{post.read ?? 0}</Text>
-          </View>
-          {post.channelSource && post.channelSource !== "unknown" ? (
-            <View style={styles.metric}>
-              <Rss color="gray" size={13} strokeWidth={2} />
-              <Text style={styles.metricText}>{post.channelSource}</Text>
-            </View>
+
+          {post.headerImage ? (
+            <Image
+              source={{ uri: post.headerImage }}
+              resizeMode="cover"
+              style={styles.thumbnail}
+            />
           ) : null}
         </View>
 
         <View style={styles.footer}>
-          <Text style={styles.metaData}>{post.channelUsername}</Text>
           <Text style={styles.metaData}>
             {timeStyle === "relative"
               ? timeAgo(dateSource)
               : formatDate(dateSource)}
           </Text>
+
+          <View style={styles.metrics}>
+            <View style={styles.metric}>
+              <Eye color="#8a8794" size={13} strokeWidth={2} />
+              <Text style={styles.metricText}>{post.views ?? 0}</Text>
+            </View>
+            <View style={styles.metric}>
+              <BookOpen color="#8a8794" size={13} strokeWidth={2} />
+              <Text style={styles.metricText}>{post.read ?? 0}</Text>
+            </View>
+          </View>
         </View>
       </Pressable>
     </Animated.View>
   );
 }
 
+export default memo(PostCard);
+
 const styles = StyleSheet.create({
   card: {
     backgroundColor: "#ffffff",
-    marginHorizontal: 12,
-    marginBottom: 14,
-    borderRadius: 10,
-    overflow: "hidden",
-    shadowColor: "black",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 5,
-    elevation: 8,
+    marginHorizontal: 14,
+    marginBottom: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#eceaf2",
+    shadowColor: "#111827",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  pressable: {
+    padding: 14,
+    gap: 10,
   },
   pressed: {
-    opacity: 0.9,
+    opacity: 0.88,
   },
-  image: {
-    width: "100%",
-    height: 150,
+  mainRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
   },
-  textContainer: {
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    paddingBottom: 6,
-    gap: 3,
+  leftColumn: {
+    flex: 1,
+    gap: 6,
+  },
+  sourceText: {
+    fontSize: 12,
+    color: "#6b6875",
   },
   title: {
+    fontFamily: "Manrope_700Bold",
+    fontSize: 15,
+    lineHeight: 21,
+    color: "#111827",
+  },
+  bodyPreview: {
     fontSize: 13,
-    fontWeight: "bold",
+    lineHeight: 19,
+    color: "#4b5563",
   },
-  excerpt: {
-    fontSize: 11,
-    color: "#2d2d2d",
-  },
-  highlight: {
-    backgroundColor: "#ffd66b",
-    color: "#1a1a1a",
-  },
-  metrics: {
-    flexDirection: "row",
-    width: "100%",
-    justifyContent: "flex-start",
-    gap: 10,
-    paddingHorizontal: 10,
-  },
-  metric: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  metricText: {
-    color: "gray",
-    fontSize: 10,
+  thumbnail: {
+    width: 90,
+    height: 90,
+    borderRadius: 10,
+    backgroundColor: "#f3f2f7",
   },
   footer: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 10,
-    paddingHorizontal: 10,
-    paddingTop: 6,
-    paddingBottom: 8,
+    paddingTop: 2,
   },
   metaData: {
-    color: "gray",
-    fontSize: 10,
+    color: "#8a8794",
+    fontSize: 12,
+  },
+  metrics: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  metric: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  metricText: {
+    color: "#8a8794",
+    fontSize: 12,
   },
 });

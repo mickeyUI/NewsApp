@@ -116,7 +116,7 @@ export default function LoginScreen() {
         >
           <FadeInView duration={280} offsetY={12}>
             <View style={styles.header}>
-              <Text style={styles.brand}>Ocea</Text>
+              <Text style={styles.brand}>ZENAONE</Text>
               <Text style={styles.title}>Welcome back</Text>
               <Text style={styles.subtitle}>
                 Sign in to continue reading your personalized feed.
