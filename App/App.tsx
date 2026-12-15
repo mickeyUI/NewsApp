@@ -26,9 +26,10 @@ import {
   onNotificationOpenedApp,
   getInitialNotification,
 } from "@react-native-firebase/messaging";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { messaging } from "./config/firebaseConfig";
 import { getContext, NotificationProvider } from "./hooks/context";
+import { logScreen } from "./hooks/analytics";
 import {
   addNotification,
   markNotificationRead,
@@ -171,6 +172,8 @@ function AppContent() {
     setForegroundBanner,
   } = getContext();
 
+  const routeNameRef = useRef<string | undefined>(undefined);
+
   useEffect(() => {
     const unsubscribeForeground = onMessage(messaging, async (remoteMessage) => {
       const payload = extractNotificationContent(remoteMessage);
@@ -233,7 +236,21 @@ function AppContent() {
 
   return (
     <View style={{ flex: 1 }}>
-      <Navigation ref={navigationRef} />
+      <Navigation
+        ref={navigationRef}
+        onReady={() => {
+          const current = navigationRef.getCurrentRoute()?.name;
+          routeNameRef.current = current;
+          if (current) void logScreen(current);
+        }}
+        onStateChange={() => {
+          const current = navigationRef.getCurrentRoute()?.name;
+          if (current && current !== routeNameRef.current) {
+            routeNameRef.current = current;
+            void logScreen(current);
+          }
+        }}
+      />
       <ForegroundBanner
         notification={foregroundBanner}
         onPress={handleBannerPress}

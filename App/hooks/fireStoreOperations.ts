@@ -267,10 +267,13 @@ const computeScore = (
     ? 0
     : Math.max(0, Math.min(1, (importance - 1) / 2));
 
-  // 3. Recency (0-7 days)
+  // 3. Recency (exponential decay with 12-hour half-life so today's latest posts lead)
   const posted = new Date(post.postedAt ?? post.scrapedAt ?? 0).getTime();
-  const ageHours = Number.isNaN(posted) ? 24 * 7 : (now - posted) / (1000 * 60 * 60);
-  const recencyScore = Math.max(0, Math.min(1, 1 - ageHours / (24 * 7)));
+  const ageHours = Math.max(
+    0,
+    Number.isNaN(posted) ? 24 * 7 : (now - posted) / (1000 * 60 * 60),
+  );
+  const recencyScore = Math.pow(0.5, ageHours / 12);
 
   // 4. Views & Reads (normalized 0..1 so viral posts don't drown out preferences)
   const views = Math.max(0, Number(post.views ?? 0) || 0);
@@ -283,13 +286,13 @@ const computeScore = (
     : 0;
 
   return (
-    categoryScore * 0.4 +
-    categoryAffinityScore * 0.25 +
-    sourceAffinityScore * 0.1 +
-    importanceScore * 0.25 +
-    recencyScore * 0.2 +
-    viewScore * 0.1 +
-    readScore * 0.2 +
+    recencyScore * 0.6 +
+    categoryScore * 0.35 +
+    categoryAffinityScore * 0.2 +
+    sourceAffinityScore * 0.08 +
+    importanceScore * 0.2 +
+    viewScore * 0.08 +
+    readScore * 0.15 +
     breakingBoost
   );
 };

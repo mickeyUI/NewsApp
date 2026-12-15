@@ -25,6 +25,7 @@ import {
   signInWithGoogle,
 } from "../config/firebaseConfig";
 import { getAuthErrorMessage, navigateAfterAuth } from "../hooks/authRouting";
+import { logAuthEvent } from "../hooks/analytics";
 import { getContext } from "../hooks/context";
 import { FadeInView } from "../components/SkeletonLoader";
 import GoogleIcon from "../components/GoogleIcon";
@@ -71,6 +72,7 @@ export default function SignupScreen() {
         trimmedEmail,
         password,
       );
+      void logAuthEvent("sign_up", "email");
       await navigateAfterAuth(
         navigation,
         credential.user.uid,
@@ -91,6 +93,7 @@ export default function SignupScreen() {
     setLoadingMode("google");
     try {
       const credential = await signInWithGoogle();
+      void logAuthEvent("sign_up", "google");
       await navigateAfterAuth(
         navigation,
         credential.user.uid,

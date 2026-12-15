@@ -5,7 +5,6 @@ import {
   FlatList,
   ActivityIndicator,
   Pressable,
-  Image,
   StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -176,7 +175,9 @@ export default function HomeScreen() {
             });
 
       const fresh = rankedPosts.filter((post) => !currentIds.has(post.id));
-      const alreadyShown = rankedPosts.filter((post) => currentIds.has(post.id));
+      const alreadyShown = rankedPosts.filter((post) =>
+        currentIds.has(post.id),
+      );
       const ordered = [...fresh, ...alreadyShown];
 
       const firstFive = ordered.slice(0, 5);
@@ -213,14 +214,7 @@ export default function HomeScreen() {
 
   const TopBar = () => (
     <View style={Styles.topBar}>
-      <View style={Styles.brandRow}>
-        <Image
-          source={require("../assets/zenaone-logo.jpeg")}
-          style={Styles.brandLogo}
-          resizeMode="contain"
-        />
-        <Text style={Styles.brandTitle}>ZenaOne</Text>
-      </View>
+      <Text style={Styles.brandTitle}>ZenaOne</Text>
       <Pressable
         onPress={() => navigation.navigate("Notifications")}
         style={({ pressed }) => [Styles.bellBtn, pressed && { opacity: 0.7 }]}
@@ -240,12 +234,7 @@ export default function HomeScreen() {
   );
 
   const SectionHeader = ({ topPadding = 12 }: { topPadding?: number }) => (
-    <View
-      style={[
-        Styles.sectionHeader,
-        { paddingTop: topPadding },
-      ]}
-    >
+    <View style={[Styles.sectionHeader, { paddingTop: topPadding }]}>
       <Text style={Styles.date}>{formatToday()}</Text>
       <Text style={Styles.feedTitle} numberOfLines={1}>
         Today's News
@@ -366,16 +355,6 @@ const Styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     borderBottomWidth: 1,
     borderBottomColor: "#f1f0f5",
-  },
-  brandRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  brandLogo: {
-    width: 28,
-    height: 28,
-    borderRadius: 7,
   },
   brandTitle: {
     fontFamily: "Manrope_800ExtraBold",

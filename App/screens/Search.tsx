@@ -31,6 +31,7 @@ import {
   recordSearchQueryCount,
   searchPosts,
 } from "../hooks/fireStoreOperations";
+import { logSearchEvent } from "../hooks/analytics";
 import PostCard from "../components/PostCard";
 import { FeedSkeletonList } from "../components/SkeletonLoader";
 
@@ -79,7 +80,8 @@ export default function SearchScreen() {
   const canSubmit = trimmedQuery.length >= MIN_QUERY_LENGTH;
   const hasSubmittedSearch = submittedQuery.length >= MIN_QUERY_LENGTH;
   const isShowingSuggestions = isTyping && !hasSubmittedSearch;
-  const isBrowsingCategory = !isTyping && !hasSubmittedSearch && category !== "All";
+  const isBrowsingCategory =
+    !isTyping && !hasSubmittedSearch && category !== "All";
 
   const normalizeCategory = (value: unknown) =>
     (value ?? "").toString().toLowerCase().trim();
@@ -109,7 +111,9 @@ export default function SearchScreen() {
         console.warn("Couldn't load category posts:", err?.message ?? err);
         if (requestRef.current !== requestId) return;
         const code = err?.code ? ` (${err.code})` : "";
-        setError(`Couldn't load ${selectedCategory} news${code}. Pull down to retry.`);
+        setError(
+          `Couldn't load ${selectedCategory} news${code}. Pull down to retry.`,
+        );
       } finally {
         if (requestRef.current === requestId) setLoading(false);
       }
@@ -209,6 +213,7 @@ export default function SearchScreen() {
     setQuery(target);
     setSubmittedQuery(target);
     rememberSearch(target);
+    void logSearchEvent(target);
     void runSearch(target);
   };
 
@@ -264,7 +269,9 @@ export default function SearchScreen() {
   const filteredResults = useMemo(() => {
     if (category === "All") return results;
     const catLower = normalizeCategory(category);
-    return results.filter((post) => normalizeCategory(post.category) === catLower);
+    return results.filter(
+      (post) => normalizeCategory(post.category) === catLower,
+    );
   }, [results, category]);
 
   const latest = useMemo(() => {
@@ -332,7 +339,8 @@ export default function SearchScreen() {
     );
   };
 
-  const data = hasSubmittedSearch || isBrowsingCategory ? visibleResults : latest;
+  const data =
+    hasSubmittedSearch || isBrowsingCategory ? visibleResults : latest;
 
   const listHeader = hasSubmittedSearch ? (
     <View style={styles.resultsHeader}>
@@ -344,8 +352,7 @@ export default function SearchScreen() {
             }`}
       </Text>
       <Text style={styles.resultsFor} numberOfLines={1}>
-        for “{submittedQuery}”
-        {category === "All" ? "" : ` in ${category}`}
+        for “{submittedQuery}”{category === "All" ? "" : ` in ${category}`}
       </Text>
     </View>
   ) : (
@@ -441,7 +448,9 @@ export default function SearchScreen() {
           <Text style={styles.stateText}>{error}</Text>
           <Pressable
             onPress={() =>
-              isBrowsingCategory ? loadCategoryPosts(category, true) : loadLatest()
+              isBrowsingCategory
+                ? loadCategoryPosts(category, true)
+                : loadLatest()
             }
             style={({ pressed }) => [
               styles.retryBtn,
@@ -496,7 +505,11 @@ export default function SearchScreen() {
               autoCapitalize="none"
             />
             {query.length > 0 ? (
-              <Pressable onPress={clearQuery} hitSlop={8} style={styles.clearBtn}>
+              <Pressable
+                onPress={clearQuery}
+                hitSlop={8}
+                style={styles.clearBtn}
+              >
                 <X color="#8a8794" size={16} strokeWidth={2} />
               </Pressable>
             ) : null}
@@ -542,7 +555,9 @@ export default function SearchScreen() {
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                <Text
+                  style={[styles.chipText, active && styles.chipTextActive]}
+                >
                   {item}
                 </Text>
               </Pressable>
@@ -609,9 +624,12 @@ export default function SearchScreen() {
           ListEmptyComponent={
             <View style={styles.state}>
               <Search color="#b9b6c2" size={32} />
-              <Text style={styles.stateTitle}>Press search to find “{trimmedQuery}”</Text>
+              <Text style={styles.stateTitle}>
+                Press search to find “{trimmedQuery}”
+              </Text>
               <Text style={styles.stateText}>
-                Tap the search button or keyboard Search key to see matching stories.
+                Tap the search button or keyboard Search key to see matching
+                stories.
               </Text>
             </View>
           }
@@ -703,8 +721,8 @@ const styles = StyleSheet.create({
     width: 46,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#250e5e",
-    borderRadius: 14,
+    backgroundColor: "#2b0f5c",
+    borderRadius: 24,
   },
   searchBtnDisabled: {
     opacity: 0.4,

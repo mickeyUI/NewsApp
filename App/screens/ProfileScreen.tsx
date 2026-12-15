@@ -13,6 +13,7 @@ import { signOut } from "@react-native-firebase/auth";
 import { auth } from "../config/firebaseConfig";
 import { refreshPreferredCategories } from "../hooks/fireStoreOperations";
 import { clearLocalPersonalization } from "../hooks/userPersonalization";
+import { setAnalyticsUserId } from "../hooks/analytics";
 import { getContext } from "../hooks/context";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -51,6 +52,7 @@ const Profile = () => {
         ]),
         clearLocalPersonalization(),
         refreshPreferredCategories(),
+        setAnalyticsUserId(null),
       ]);
       await refreshUnreadCount();
       navigation.reset({

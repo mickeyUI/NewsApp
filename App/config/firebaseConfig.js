@@ -1,4 +1,4 @@
-import { initializeApp } from "@react-native-firebase/app";
+import { getApp, getApps, initializeApp } from "@react-native-firebase/app";
 import {
   getAuth,
   GoogleAuthProvider,
@@ -18,7 +18,8 @@ const firebaseConfig = {
   databaseURL:
     "https://newsapp-9d962-default-rtdb.europe-west1.firebasedatabase.app",
 };
-export const app = initializeApp(firebaseConfig);
+export const app =
+  getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore();
 export const messaging = getMessaging(app);

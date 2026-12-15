@@ -1,5 +1,6 @@
 import { doc, getDoc } from "@react-native-firebase/firestore";
 import { db } from "../config/firebaseConfig";
+import { setAnalyticsUserId } from "./analytics";
 
 /**
  * Routes an authenticated user to their destination:
@@ -12,6 +13,7 @@ export async function navigateAfterAuth(
   pendingPostId?: string | null,
   setPendingPostId?: (id: string | null) => void,
 ) {
+  void setAnalyticsUserId(uid);
   const userDoc = await getDoc(doc(db, "users", uid));
   const isOnboarded = userDoc.exists() && Boolean(userDoc.data()?.isOnboarded);
 

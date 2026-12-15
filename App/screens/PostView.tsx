@@ -33,6 +33,7 @@ import {
   recordPostEngagement,
   setPreferredLanguage,
 } from "../hooks/userPersonalization";
+import { logArticleView } from "../hooks/analytics";
 import { RootStackParamList } from "../navigation/types";
 import { FadeInView, PostViewSkeleton } from "../components/SkeletonLoader";
 
@@ -124,6 +125,7 @@ export default function PostView() {
         setContent(initialLang === "en" ? english : amharic);
         setSaved(alreadySaved);
         void recordPostEngagement(fullPost, 1);
+        void logArticleView(postId, data.category);
       } catch (err) {
         console.error("Failed to load post:", err);
         if (alive) setError("Couldn't load this article.");
