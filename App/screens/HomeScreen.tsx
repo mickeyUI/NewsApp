@@ -16,6 +16,7 @@ import {
   incrementViewsForPosts,
 } from "../hooks/fireStoreOperations";
 import { getContext } from "../hooks/context";
+import { requestNotificationPermissionOnce } from "../hooks/notificationPermission";
 import PostCard from "../components/PostCard";
 import BreakingNewsCarousel from "../components/BreakingNewsCarousel";
 import { FeedSkeletonList } from "../components/SkeletonLoader";
@@ -92,6 +93,13 @@ export default function HomeScreen() {
   useEffect(() => {
     fetchInitial();
   }, [fetchInitial]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void requestNotificationPermissionOnce();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, []);
 
   const loadMore = async (forceServer = false) => {
     if (loadingMoreRef.current || refreshingRef.current) return;

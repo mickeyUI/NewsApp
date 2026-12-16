@@ -1,13 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const NOTIFICATIONS_KEY = "appNotifications";
+const READ_BREAKING_KEY = "readBreakingNotificationIds";
 const MAX_NOTIFICATIONS = 50;
+const MAX_READ_IDS = 150;
 
 export type AppNotification = {
   id: string;
   title: string;
   body: string;
   postId?: string;
+  source?: string;
+  headerImage?: string;
+  isBreaking?: boolean;
   receivedAt: string;
   read: boolean;
 };
@@ -24,6 +29,46 @@ export const getNotifications = async (): Promise<AppNotification[]> => {
   } catch (error) {
     console.warn("Couldn't read notifications:", error);
     return [];
+  }
+};
+
+export const getReadBreakingIds = async (): Promise<Set<string>> => {
+  try {
+    const raw = await AsyncStorage.getItem(READ_BREAKING_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id) => typeof id === "string"));
+  } catch {
+    return new Set();
+  }
+};
+
+export const markBreakingPostRead = async (postId: string): Promise<void> => {
+  if (!postId) return;
+  try {
+    const existing = Array.from(await getReadBreakingIds());
+    if (existing.includes(postId)) return;
+    const next = [...existing, postId].slice(-MAX_READ_IDS);
+    await AsyncStorage.setItem(READ_BREAKING_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+};
+
+export const markAllBreakingPostsRead = async (
+  postIds: string[],
+): Promise<void> => {
+  if (postIds.length === 0) return;
+  try {
+    const existing = await getReadBreakingIds();
+    for (const id of postIds) {
+      if (id) existing.add(id);
+    }
+    const next = Array.from(existing).slice(-MAX_READ_IDS);
+    await AsyncStorage.setItem(READ_BREAKING_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
   }
 };
 
@@ -45,6 +90,9 @@ export const addNotification = async (
     title: input.title || "Breaking News",
     body: input.body || "",
     postId: input.postId,
+    source: input.source,
+    headerImage: input.headerImage,
+    isBreaking: input.isBreaking ?? true,
     receivedAt: input.receivedAt || new Date().toISOString(),
     read: input.read ?? false,
   };
@@ -81,5 +129,5 @@ export const markAllNotificationsRead = async (): Promise<void> => {
 };
 
 export const clearNotifications = async (): Promise<void> => {
-  await AsyncStorage.removeItem(NOTIFICATIONS_KEY);
+  await AsyncStorage.multiRemove([NOTIFICATIONS_KEY, READ_BREAKING_KEY]);
 };

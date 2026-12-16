@@ -18,6 +18,7 @@ import {
   Manrope_800ExtraBold,
 } from "@expo-google-fonts/manrope";
 import { auth, db } from "../config/firebaseConfig";
+import { markOnboardedLocally } from "../hooks/authRouting";
 import { refreshPreferredCategories } from "../hooks/fireStoreOperations";
 import { getContext } from "../hooks/context";
 import { FadeInView } from "../components/SkeletonLoader";
@@ -90,6 +91,7 @@ export default function OnboardingScreen() {
         { merge: true },
       );
 
+      await markOnboardedLocally(user.uid);
       await refreshPreferredCategories();
 
       if (pendingPostId) {

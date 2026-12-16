@@ -21,7 +21,7 @@ const firebaseConfig = {
 export const app =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore();
+export const db = getFirestore(app);
 export const messaging = getMessaging(app);
 const getAsyncRequred = async () => {
   try {
@@ -63,14 +63,18 @@ export const signInWithGoogle = async () => {
     throw new GoogleSignInCancelledError();
   }
 
+  const tokens = await GoogleSignin.getTokens().catch(() => null);
+
   // v13+ places idToken inside response.data
-  const idToken = response?.data?.idToken || response?.idToken;
+  const idToken =
+    response?.data?.idToken || response?.idToken || tokens?.idToken;
+  const accessToken = tokens?.accessToken || null;
 
   if (!idToken) {
     throw new Error("Failed to retrieve ID token from Google Sign-In.");
   }
 
-  const googleCredential = GoogleAuthProvider.credential(idToken);
+  const googleCredential = GoogleAuthProvider.credential(idToken, accessToken);
   return signInWithCredential(auth, googleCredential);
 };
 

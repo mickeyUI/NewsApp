@@ -1,10 +1,13 @@
-import { View, StyleSheet } from "react-native";
+import { Linking, View, StyleSheet } from "react-native";
 import { useEffect, useRef } from "react";
 import LottieView from "lottie-react-native";
-import { onAuthStateChanged } from "@react-native-firebase/auth";
+import {
+  isSignInWithEmailLink,
+  onAuthStateChanged,
+} from "@react-native-firebase/auth";
 import { useNavigation } from "@react-navigation/native";
 import { auth } from "../config/firebaseConfig";
-import { navigateAfterAuth } from "../hooks/authRouting";
+import { getLocalOnboarded, navigateAfterAuth } from "../hooks/authRouting";
 import { getContext } from "../hooks/context";
 
 const MIN_SPLASH_MS = 1600;
@@ -22,6 +25,7 @@ export default function SplashScreen() {
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (timer) clearTimeout(timer);
       const elapsed = Date.now() - mountedAtRef.current;
       const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
 
@@ -36,6 +40,17 @@ export default function SplashScreen() {
               setPendingPostId,
             );
           } else {
+            // If launched from a passwordless email link, let App.tsx finish signing in
+            const initialUrl = await Linking.getInitialURL().catch(() => null);
+            if (initialUrl) {
+              const isEmailLink = await isSignInWithEmailLink(
+                auth,
+                initialUrl,
+              ).catch(() => false);
+              if (isEmailLink) return;
+            }
+
+            if (!active) return;
             navigation.reset({
               index: 0,
               routes: [{ name: "SignupScreen" }],
@@ -43,7 +58,14 @@ export default function SplashScreen() {
           }
         } catch (error) {
           console.error("error on splashscreen", error);
-          if (active) {
+          if (!active) return;
+          if (user) {
+            const onboarded = await getLocalOnboarded(user.uid);
+            navigation.reset({
+              index: 0,
+              routes: [{ name: onboarded ? "TabGroup" : "OnBoardingScreen" }],
+            });
+          } else {
             navigation.reset({
               index: 0,
               routes: [{ name: "LoginScreen" }],

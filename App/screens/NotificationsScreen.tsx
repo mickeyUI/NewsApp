@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -8,16 +10,32 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { ArrowLeft, Bell, CheckCheck, Trash2 } from "lucide-react-native";
-import { useFonts, Manrope_600SemiBold, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
+import {
+  ArrowLeft,
+  Bell,
+  CheckCheck,
+  ChevronRight,
+} from "lucide-react-native";
+import {
+  useFonts,
+  Manrope_600SemiBold,
+  Manrope_800ExtraBold,
+} from "@expo-google-fonts/manrope";
+import { loadBreakingNotifications } from "../hooks/fireStoreOperations";
 import {
   AppNotification,
-  clearNotifications,
   getNotifications,
+  getReadBreakingIds,
+  markAllBreakingPostsRead,
   markAllNotificationsRead,
+  markBreakingPostRead,
   markNotificationRead,
 } from "../hooks/notificationsStorage";
 import { getContext } from "../hooks/context";
+
+type NotificationRow = AppNotification & {
+  fromDatabase?: boolean;
+};
 
 const formatRelative = (dateString: string) => {
   const ts = new Date(dateString).getTime();
@@ -35,13 +53,78 @@ export default function NotificationsScreen() {
   const { refreshUnreadCount } = getContext();
   useFonts({ Manrope_600SemiBold, Manrope_800ExtraBold });
 
-  const [items, setItems] = useState<AppNotification[]>([]);
+  const [items, setItems] = useState<NotificationRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const loadList = useCallback(async () => {
-    const list = await getNotifications();
-    setItems(list);
-    await refreshUnreadCount();
-  }, [refreshUnreadCount]);
+  const loadList = useCallback(
+    async (forceServer = false) => {
+      try {
+        const [dbBreaking, localAlerts, readBreakingIds] = await Promise.all([
+          loadBreakingNotifications(15, { forceServer }).catch(() => []),
+          getNotifications(),
+          getReadBreakingIds(),
+        ]);
+
+        const byPostId = new Map<string, NotificationRow>();
+        const standalone: NotificationRow[] = [];
+
+        // Seed with locally received FCM alerts
+        for (const alert of localAlerts) {
+          if (alert.postId) {
+            byPostId.set(alert.postId, alert);
+          } else {
+            standalone.push(alert);
+          }
+        }
+
+        // Merge database breaking news links (preferring DB headline, source & thumbnail)
+        for (const post of dbBreaking) {
+          const existing = byPostId.get(post.id);
+          const source =
+            post.channelSource && post.channelSource !== "unknown"
+              ? post.channelSource
+              : post.channelUsername || "Breaking";
+          const title =
+            post.summarizedText ||
+            post.originalText ||
+            existing?.title ||
+            "Breaking News";
+          const receivedAt =
+            post.postedAt ??
+            post.scrapedAt ??
+            existing?.receivedAt ??
+            new Date().toISOString();
+          const isRead =
+            readBreakingIds.has(post.id) || Boolean(existing?.read);
+
+          byPostId.set(post.id, {
+            id: existing?.id ?? `breaking-${post.id}`,
+            title,
+            body: "",
+            postId: post.id,
+            source,
+            headerImage: post.headerImage || existing?.headerImage,
+            isBreaking: true,
+            receivedAt,
+            read: isRead,
+            fromDatabase: true,
+          });
+        }
+
+        const merged = [...byPostId.values(), ...standalone].sort((a, b) =>
+          String(b.receivedAt).localeCompare(String(a.receivedAt)),
+        );
+
+        setItems(merged);
+        await refreshUnreadCount();
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [refreshUnreadCount],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -49,9 +132,19 @@ export default function NotificationsScreen() {
     }, [loadList]),
   );
 
-  const handlePressItem = async (item: AppNotification) => {
+  const onRefresh = () => {
+    setRefreshing(true);
+    void loadList(true);
+  };
+
+  const handlePressItem = async (item: NotificationRow) => {
     if (!item.read) {
-      await markNotificationRead(item.id);
+      if (item.postId) {
+        await markBreakingPostRead(item.postId);
+      }
+      if (!item.id.startsWith("breaking-")) {
+        await markNotificationRead(item.id);
+      }
       setItems((prev) =>
         prev.map((entry) =>
           entry.id === item.id ? { ...entry, read: true } : entry,
@@ -66,14 +159,14 @@ export default function NotificationsScreen() {
   };
 
   const handleMarkAllRead = async () => {
-    await markAllNotificationsRead();
+    const postIds = items
+      .map((item) => item.postId)
+      .filter((id): id is string => Boolean(id));
+    await Promise.all([
+      markAllBreakingPostsRead(postIds),
+      markAllNotificationsRead(),
+    ]);
     setItems((prev) => prev.map((entry) => ({ ...entry, read: true })));
-    await refreshUnreadCount();
-  };
-
-  const handleClear = async () => {
-    await clearNotifications();
-    setItems([]);
     await refreshUnreadCount();
   };
 
@@ -91,81 +184,93 @@ export default function NotificationsScreen() {
           <ArrowLeft color="#111827" size={20} strokeWidth={2.2} />
         </Pressable>
 
-        <View style={styles.titleWrap}>
-          <Text style={styles.title}>Notifications</Text>
-          <Text style={styles.subtitle}>
-            {items.length} {items.length === 1 ? "alert" : "alerts"}
-          </Text>
-        </View>
+        <Text style={styles.title}>Notifications</Text>
 
-        <View style={styles.headerActions}>
-          {hasUnread ? (
-            <Pressable
-              onPress={handleMarkAllRead}
-              style={styles.iconBtn}
-              hitSlop={8}
-              accessibilityLabel="Mark all read"
-            >
-              <CheckCheck color="#250e5e" size={18} />
-            </Pressable>
-          ) : null}
-          {items.length > 0 ? (
-            <Pressable
-              onPress={handleClear}
-              style={styles.iconBtn}
-              hitSlop={8}
-              accessibilityLabel="Clear notifications"
-            >
-              <Trash2 color="#6b6875" size={18} />
-            </Pressable>
-          ) : (
-            <View style={styles.placeholderBtn} />
-          )}
-        </View>
+        {hasUnread ? (
+          <Pressable
+            onPress={handleMarkAllRead}
+            style={styles.iconBtn}
+            hitSlop={8}
+            accessibilityLabel="Mark all read"
+          >
+            <CheckCheck color="#250e5e" size={18} />
+          </Pressable>
+        ) : (
+          <View style={styles.placeholderBtn} />
+        )}
       </View>
 
-      <FlatList
-        data={items}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => handlePressItem(item)}
-            style={({ pressed }) => [
-              styles.card,
-              !item.read && styles.cardUnread,
-              pressed && styles.pressed,
-            ]}
-          >
-            <View style={styles.cardTop}>
-              <View style={styles.cardTitleRow}>
+      {loading ? (
+        <View style={styles.empty}>
+          <ActivityIndicator size="small" color="#250e5e" />
+        </View>
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => handlePressItem(item)}
+              style={({ pressed }) => [
+                styles.row,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <View style={styles.dotSlot}>
                 {!item.read ? <View style={styles.unreadDot} /> : null}
-                <Text style={styles.cardTitle} numberOfLines={1}>
+              </View>
+
+              <View style={styles.rowBody}>
+                <View style={styles.metaRow}>
+                  <Text style={styles.breakingTag}>BREAKING</Text>
+                  {item.source ? (
+                    <Text style={styles.metaText} numberOfLines={1}>
+                      · {item.source}
+                    </Text>
+                  ) : null}
+                  <Text style={styles.metaText}>
+                    · {formatRelative(item.receivedAt)}
+                  </Text>
+                </View>
+
+                <Text
+                  style={[
+                    styles.headline,
+                    item.read && styles.headlineRead,
+                  ]}
+                  numberOfLines={2}
+                >
                   {item.title}
                 </Text>
               </View>
-              <Text style={styles.cardTime}>
-                {formatRelative(item.receivedAt)}
+
+              {item.headerImage ? (
+                <Image
+                  source={{ uri: item.headerImage }}
+                  style={styles.thumb}
+                  resizeMode="cover"
+                />
+              ) : (
+                <ChevronRight color="#9ca3af" size={16} />
+              )}
+            </Pressable>
+          )}
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Bell color="#b9b6c2" size={32} />
+              <Text style={styles.emptyTitle}>No notifications yet</Text>
+              <Text style={styles.emptyText}>
+                Breaking news alerts will appear here as links to the full story.
               </Text>
             </View>
-            {item.body ? (
-              <Text style={styles.cardBody} numberOfLines={3}>
-                {item.body}
-              </Text>
-            ) : null}
-          </Pressable>
-        )}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Bell color="#b9b6c2" size={34} />
-            <Text style={styles.emptyTitle}>No notifications yet</Text>
-            <Text style={styles.emptyText}>
-              Breaking news alerts and updates will appear here.
-            </Text>
-          </View>
-        }
-      />
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -173,7 +278,7 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#f6f5f8",
+    backgroundColor: "#ffffff",
   },
   header: {
     flexDirection: "row",
@@ -181,14 +286,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: 14,
     paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f0eef5",
   },
   iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: "#ffffff",
-    borderWidth: 1,
-    borderColor: "#e5e5ea",
+    backgroundColor: "#f6f5f8",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -196,53 +301,34 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
   },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  titleWrap: {
-    alignItems: "center",
-  },
   title: {
     fontFamily: "Manrope_800ExtraBold",
     fontSize: 17,
     color: "#111827",
   },
-  subtitle: {
-    fontSize: 11,
-    color: "#8a8794",
-  },
   listContent: {
-    paddingHorizontal: 14,
-    paddingTop: 6,
-    paddingBottom: 24,
     flexGrow: 1,
+  },
+  separator: {
+    height: 1,
+    backgroundColor: "#f0eef5",
+    marginLeft: 32,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 14,
+    paddingHorizontal: 14,
     gap: 10,
-  },
-  card: {
     backgroundColor: "#ffffff",
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#e5e5ea",
-    gap: 6,
   },
-  cardUnread: {
-    borderColor: "#fecdd3",
-    backgroundColor: "#fffafb",
+  rowPressed: {
+    backgroundColor: "#f9f8fc",
   },
-  cardTop: {
-    flexDirection: "row",
+  dotSlot: {
+    width: 8,
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  cardTitleRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+    justifyContent: "center",
   },
   unreadDot: {
     width: 7,
@@ -250,20 +336,40 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: "#e11d48",
   },
-  cardTitle: {
+  rowBody: {
     flex: 1,
-    fontFamily: "Manrope_600SemiBold",
-    fontSize: 14,
-    color: "#111827",
+    gap: 4,
   },
-  cardTime: {
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  breakingTag: {
+    fontFamily: "Manrope_800ExtraBold",
+    fontSize: 10,
+    letterSpacing: 0.7,
+    color: "#e11d48",
+  },
+  metaText: {
     fontSize: 11,
     color: "#8a8794",
+    flexShrink: 1,
   },
-  cardBody: {
-    fontSize: 13,
-    lineHeight: 18,
+  headline: {
+    fontFamily: "Manrope_600SemiBold",
+    fontSize: 14,
+    lineHeight: 20,
+    color: "#111827",
+  },
+  headlineRead: {
     color: "#4b5563",
+  },
+  thumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: "#f3f2f7",
   },
   empty: {
     flex: 1,
@@ -282,8 +388,5 @@ const styles = StyleSheet.create({
     color: "#8a8794",
     textAlign: "center",
     lineHeight: 18,
-  },
-  pressed: {
-    opacity: 0.85,
   },
 });

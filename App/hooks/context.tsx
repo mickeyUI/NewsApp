@@ -14,6 +14,8 @@ import {
 type NotificationContextType = {
   pendingPostId: string | null;
   setPendingPostId: (id: string | null) => void;
+  pendingEmailLinkUrl: string | null;
+  setPendingEmailLinkUrl: (url: string | null) => void;
   unreadCount: number;
   refreshUnreadCount: () => Promise<void>;
   foregroundBanner: AppNotification | null;
@@ -24,6 +26,9 @@ const NotificationContext = createContext<NotificationContextType | null>(null);
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [pendingPostId, setPendingPostId] = useState<string | null>(null);
+  const [pendingEmailLinkUrl, setPendingEmailLinkUrl] = useState<string | null>(
+    null,
+  );
   const [unreadCount, setUnreadCount] = useState(0);
   const [foregroundBanner, setForegroundBanner] =
     useState<AppNotification | null>(null);
@@ -42,6 +47,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       value={{
         pendingPostId,
         setPendingPostId,
+        pendingEmailLinkUrl,
+        setPendingEmailLinkUrl,
         unreadCount,
         refreshUnreadCount,
         foregroundBanner,

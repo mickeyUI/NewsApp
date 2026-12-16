@@ -537,6 +537,39 @@ export const loadBreakingNews = async (
     .slice(0, maxItems);
 };
 
+const BREAKING_NOTIFICATION_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+
+export const loadBreakingNotifications = async (
+  maxItems = 15,
+  options: ReadOptions = {},
+): Promise<any[]> => {
+  const q = query(
+    collection(db, "posts"),
+    where("published", "==", true),
+    orderBy("postedAt", "desc"),
+    limit(60),
+  );
+
+  const querySnapshot = await readQuery(
+    q,
+    "Timed out loading breaking notifications.",
+    options,
+  );
+
+  const cutoff = Date.now() - BREAKING_NOTIFICATION_WINDOW_MS;
+  return querySnapshot.docs
+    .map((snapshotDoc: any) => ({
+      id: snapshotDoc.id,
+      ...snapshotDoc.data(),
+    }))
+    .filter((post: any) => {
+      if (!post.isBreaking) return false;
+      const ts = new Date(post.postedAt ?? post.scrapedAt ?? 0).getTime();
+      return !Number.isNaN(ts) && ts >= cutoff;
+    })
+    .slice(0, maxItems);
+};
+
 // loads the first page of the feed without building the whole search corpus
 export const loadLatestPosts = async (
   count = 12,

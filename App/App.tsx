@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, StyleSheet, Text, View } from "react-native";
 import {
   createStaticNavigation,
   createNavigationContainerRef,
@@ -29,7 +29,9 @@ import {
 import { useEffect, useRef } from "react";
 import { messaging } from "./config/firebaseConfig";
 import { getContext, NotificationProvider } from "./hooks/context";
-import { logScreen } from "./hooks/analytics";
+import { logAuthEvent, logScreen } from "./hooks/analytics";
+import { tryCompleteEmailLinkSignIn } from "./hooks/emailLinkAuth";
+import { getAuthErrorMessage, navigateAfterAuth } from "./hooks/authRouting";
 import {
   addNotification,
   markNotificationRead,
@@ -166,15 +168,65 @@ function extractNotificationContent(remoteMessage: any) {
 
 function AppContent() {
   const {
+    pendingPostId,
     setPendingPostId,
+    setPendingEmailLinkUrl,
     refreshUnreadCount,
     foregroundBanner,
     setForegroundBanner,
   } = getContext();
 
   const routeNameRef = useRef<string | undefined>(undefined);
+  const pendingPostRef = useRef(pendingPostId);
+  pendingPostRef.current = pendingPostId;
+  const handledLinkRef = useRef<string | null>(null);
 
   useEffect(() => {
+    const handleIncomingUrl = async (url: string | null) => {
+      if (!url || handledLinkRef.current === url) return;
+      handledLinkRef.current = url;
+      try {
+        const result = await tryCompleteEmailLinkSignIn(url);
+        if (result.status === "not_email_link") return;
+
+        if (result.status === "needs_email") {
+          setPendingEmailLinkUrl(result.url);
+          if (navigationRef.isReady()) {
+            navigationRef.navigate("LoginScreen");
+          }
+          return;
+        }
+
+        void logAuthEvent(
+          result.isNewUser ? "sign_up" : "login",
+          "email",
+        );
+
+        if (navigationRef.isReady()) {
+          await navigateAfterAuth(
+            navigationRef,
+            result.credential.user.uid,
+            pendingPostRef.current,
+            setPendingPostId,
+          );
+        }
+      } catch (error: any) {
+        handledLinkRef.current = null;
+        Alert.alert(
+          "Sign-In Link Error",
+          getAuthErrorMessage(
+            error,
+            "This sign-in link is invalid or expired. Please request a new one.",
+          ),
+        );
+      }
+    };
+
+    void Linking.getInitialURL().then(handleIncomingUrl);
+    const linkingSub = Linking.addEventListener("url", ({ url }) => {
+      void handleIncomingUrl(url);
+    });
+
     const unsubscribeForeground = onMessage(messaging, async (remoteMessage) => {
       const payload = extractNotificationContent(remoteMessage);
       const saved = await addNotification(payload);
@@ -215,10 +267,16 @@ function AppContent() {
     checkInitialNotification();
 
     return () => {
+      linkingSub.remove();
       unsubscribeForeground();
       unsubscribeOpened();
     };
-  }, [refreshUnreadCount, setForegroundBanner, setPendingPostId]);
+  }, [
+    refreshUnreadCount,
+    setForegroundBanner,
+    setPendingEmailLinkUrl,
+    setPendingPostId,
+  ]);
 
   const handleBannerPress = async (item: NonNullable<typeof foregroundBanner>) => {
     setForegroundBanner(null);

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -11,77 +11,88 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { createUserWithEmailAndPassword } from "@react-native-firebase/auth";
 import { useNavigation } from "@react-navigation/native";
-import { Bold, Eye, EyeOff, Lock, Mail } from "lucide-react-native";
+import { Mail, MailCheck } from "lucide-react-native";
 import {
   useFonts,
   Manrope_600SemiBold,
   Manrope_800ExtraBold,
 } from "@expo-google-fonts/manrope";
 import {
-  auth,
   GoogleSignInCancelledError,
   signInWithGoogle,
 } from "../config/firebaseConfig";
 import { getAuthErrorMessage, navigateAfterAuth } from "../hooks/authRouting";
 import { logAuthEvent } from "../hooks/analytics";
+import {
+  sendPasswordlessEmailLink,
+  tryCompleteEmailLinkSignIn,
+} from "../hooks/emailLinkAuth";
 import { getContext } from "../hooks/context";
 import { FadeInView } from "../components/SkeletonLoader";
 import GoogleIcon from "../components/GoogleIcon";
 
 export default function SignupScreen() {
   const navigation = useNavigation<any>();
-  const { pendingPostId, setPendingPostId } = getContext();
+  const {
+    pendingPostId,
+    setPendingPostId,
+    pendingEmailLinkUrl,
+    setPendingEmailLinkUrl,
+  } = getContext();
   useFonts({ Manrope_600SemiBold, Manrope_800ExtraBold });
 
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [showEmailForm, setShowEmailForm] = useState(false);
+  const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
   const [loadingMode, setLoadingMode] = useState<"email" | "google" | null>(
     null,
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (pendingEmailLinkUrl) {
+      setShowEmailForm(true);
+      setLinkSentTo(null);
+    }
+  }, [pendingEmailLinkUrl]);
+
   const isBusy = loadingMode !== null;
 
-  const handleCreateAccount = async () => {
-    const trimmedEmail = email.trim();
+  const handleSendLink = async (overrideEmail?: string) => {
+    const targetEmail = (overrideEmail ?? email).trim();
     setErrorMessage(null);
 
-    if (!trimmedEmail) {
+    if (!targetEmail) {
       setErrorMessage("Please enter your email address.");
-      return;
-    }
-    if (password.length < 6) {
-      setErrorMessage("Password must be at least 6 characters.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setErrorMessage("Passwords do not match.");
       return;
     }
 
     setLoadingMode("email");
     try {
-      const credential = await createUserWithEmailAndPassword(
-        auth,
-        trimmedEmail,
-        password,
-      );
-      void logAuthEvent("sign_up", "email");
-      await navigateAfterAuth(
-        navigation,
-        credential.user.uid,
-        pendingPostId,
-        setPendingPostId,
-      );
+      if (pendingEmailLinkUrl) {
+        const result = await tryCompleteEmailLinkSignIn(
+          pendingEmailLinkUrl,
+          targetEmail,
+        );
+        if (result.status === "signed_in") {
+          setPendingEmailLinkUrl(null);
+          void logAuthEvent(result.isNewUser ? "sign_up" : "login", "email");
+          await navigateAfterAuth(
+            navigation,
+            result.credential.user.uid,
+            pendingPostId,
+            setPendingPostId,
+          );
+          return;
+        }
+      }
+
+      const sentTo = await sendPasswordlessEmailLink(targetEmail);
+      setLinkSentTo(sentTo);
     } catch (error: any) {
       setErrorMessage(
-        getAuthErrorMessage(error, "Could not create your account. Try again."),
+        getAuthErrorMessage(error, "Could not send sign-in link. Try again."),
       );
     } finally {
       setLoadingMode(null);
@@ -129,7 +140,7 @@ export default function SignupScreen() {
         >
           <FadeInView duration={280} offsetY={12}>
             <View style={styles.header}>
-              <Text style={styles.brand}>ZENAONE</Text>
+              <Text style={styles.brand}>ZenaOne</Text>
               <Text style={styles.title}>Create account</Text>
               <Text style={styles.subtitle}>
                 Sign up to get personalized Ethiopian news and save stories.
@@ -159,14 +170,14 @@ export default function SignupScreen() {
                 >
                   <Mail
                     color={showEmailForm ? "#ffffff" : "#250e5e"}
-                    size={18}
+                    size={17}
                   />
                   <Text
                     style={[
                       styles.choiceButtonText,
                       showEmailForm && styles.choiceButtonTextActive,
                     ]}
-                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.15}
                   >
                     Email
                   </Text>
@@ -185,8 +196,11 @@ export default function SignupScreen() {
                     <ActivityIndicator color="#250e5e" />
                   ) : (
                     <>
-                      <GoogleIcon size={20} />
-                      <Text style={styles.choiceButtonText} numberOfLines={1}>
+                      <GoogleIcon size={18} />
+                      <Text
+                        style={styles.choiceButtonText}
+                        maxFontSizeMultiplier={1.15}
+                      >
                         Google
                       </Text>
                     </>
@@ -195,115 +209,107 @@ export default function SignupScreen() {
               </View>
 
               {showEmailForm ? (
-                <FadeInView duration={220} offsetY={8} style={styles.emailFields}>
-                  <View style={styles.inputWrap}>
-                    <Mail color="#8a8794" size={18} />
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Email address"
-                      placeholderTextColor="#9b98a5"
-                      value={email}
-                      onChangeText={(text) => {
-                        setEmail(text);
-                        if (errorMessage) setErrorMessage(null);
-                      }}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      keyboardType="email-address"
-                      textContentType="emailAddress"
-                      editable={!isBusy}
-                    />
-                  </View>
+                <FadeInView
+                  duration={220}
+                  offsetY={8}
+                  style={styles.emailFields}
+                >
+                  {linkSentTo ? (
+                    <View style={styles.sentCard}>
+                      <View style={styles.sentIconWrap}>
+                        <MailCheck color="#250e5e" size={22} />
+                      </View>
+                      <Text style={styles.sentTitle}>Check your inbox</Text>
+                      <Text style={styles.sentBody}>
+                        We sent a verification link to{" "}
+                        <Text style={styles.sentEmail}>{linkSentTo}</Text>. Tap
+                        it on this phone to sign in automatically.
+                      </Text>
+                      <View style={styles.sentActions}>
+                        <Pressable
+                          onPress={() => handleSendLink(linkSentTo)}
+                          disabled={isBusy}
+                          style={styles.resendBtn}
+                        >
+                          {loadingMode === "email" ? (
+                            <ActivityIndicator size="small" color="#250e5e" />
+                          ) : (
+                            <Text style={styles.resendText}>Resend link</Text>
+                          )}
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            setLinkSentTo(null);
+                            setErrorMessage(null);
+                          }}
+                          disabled={isBusy}
+                        >
+                          <Text style={styles.changeEmailText}>
+                            Use different email
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : (
+                    <>
+                      <View style={styles.inputWrap}>
+                        <Mail color="#8a8794" size={18} />
+                        <TextInput
+                          style={styles.input}
+                          placeholder="Email address"
+                          placeholderTextColor="#9b98a5"
+                          value={email}
+                          onChangeText={(text) => {
+                            setEmail(text);
+                            if (errorMessage) setErrorMessage(null);
+                          }}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          keyboardType="email-address"
+                          textContentType="emailAddress"
+                          returnKeyType="send"
+                          onSubmitEditing={() => handleSendLink()}
+                          editable={!isBusy}
+                        />
+                      </View>
 
-                  <View style={styles.inputWrap}>
-                    <Lock color="#8a8794" size={18} />
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Password (min. 6 characters)"
-                      placeholderTextColor="#9b98a5"
-                      value={password}
-                      onChangeText={(text) => {
-                        setPassword(text);
-                        if (errorMessage) setErrorMessage(null);
-                      }}
-                      secureTextEntry={!showPassword}
-                      textContentType="newPassword"
-                      editable={!isBusy}
-                    />
-                    <Pressable
-                      onPress={() => setShowPassword((prev) => !prev)}
-                      hitSlop={8}
-                      accessibilityLabel={
-                        showPassword ? "Hide password" : "Show password"
-                      }
-                    >
-                      {showPassword ? (
-                        <EyeOff color="#8a8794" size={18} />
-                      ) : (
-                        <Eye color="#8a8794" size={18} />
-                      )}
-                    </Pressable>
-                  </View>
-
-                  <View style={styles.inputWrap}>
-                    <Lock color="#8a8794" size={18} />
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Confirm password"
-                      placeholderTextColor="#9b98a5"
-                      value={confirmPassword}
-                      onChangeText={(text) => {
-                        setConfirmPassword(text);
-                        if (errorMessage) setErrorMessage(null);
-                      }}
-                      secureTextEntry={!showConfirm}
-                      textContentType="newPassword"
-                      editable={!isBusy}
-                    />
-                    <Pressable
-                      onPress={() => setShowConfirm((prev) => !prev)}
-                      hitSlop={8}
-                      accessibilityLabel={
-                        showConfirm
-                          ? "Hide confirm password"
-                          : "Show confirm password"
-                      }
-                    >
-                      {showConfirm ? (
-                        <EyeOff color="#8a8794" size={18} />
-                      ) : (
-                        <Eye color="#8a8794" size={18} />
-                      )}
-                    </Pressable>
-                  </View>
-
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.primaryButton,
-                      isBusy && styles.buttonDisabled,
-                      pressed && !isBusy && styles.pressed,
-                    ]}
-                    onPress={handleCreateAccount}
-                    disabled={isBusy}
-                  >
-                    {loadingMode === "email" ? (
-                      <ActivityIndicator color="#ffffff" />
-                    ) : (
-                      <Text style={styles.primaryButtonText}>Sign Up</Text>
-                    )}
-                  </Pressable>
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.primaryButton,
+                          isBusy && styles.buttonDisabled,
+                          pressed && !isBusy && styles.pressed,
+                        ]}
+                        onPress={() => handleSendLink()}
+                        disabled={isBusy}
+                      >
+                        {loadingMode === "email" ? (
+                          <ActivityIndicator color="#ffffff" />
+                        ) : (
+                          <Text style={styles.primaryButtonText}>
+                            {pendingEmailLinkUrl
+                              ? "Verify & Sign Up"
+                              : "Send Sign-Up Link"}
+                          </Text>
+                        )}
+                      </Pressable>
+                    </>
+                  )}
                 </FadeInView>
               ) : null}
             </View>
 
             <View style={styles.footer}>
-              <Text style={styles.footerText}>Already have an account? </Text>
+              <Text style={styles.footerText} maxFontSizeMultiplier={1.15}>
+                Already have an account?{" "}
+              </Text>
               <Pressable
                 onPress={() => navigation.navigate("LoginScreen")}
                 disabled={isBusy}
                 hitSlop={8}
               >
-                <Text style={styles.linkText}>Log In</Text>
+                <Text style={styles.linkText} maxFontSizeMultiplier={1.15}>
+                  Log In
+                </Text>
               </Pressable>
             </View>
           </FadeInView>
@@ -378,10 +384,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#e5e5ea",
     borderRadius: 12,
+    paddingHorizontal: 10,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    gap: 8,
+    gap: 7,
   },
   choiceButtonActive: {
     backgroundColor: "#250e5e",
@@ -390,7 +397,7 @@ const styles = StyleSheet.create({
   choiceButtonText: {
     fontFamily: "Manrope_600SemiBold",
     color: "#111827",
-    fontSize: 15,
+    fontSize: 14,
   },
   choiceButtonTextActive: {
     color: "#ffffff",
@@ -421,12 +428,67 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
-    marginTop: 6,
+    marginTop: 2,
   },
   primaryButtonText: {
     fontFamily: "Manrope_600SemiBold",
     color: "#ffffff",
     fontSize: 15,
+  },
+  sentCard: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#e5e5ea",
+    borderRadius: 14,
+    padding: 16,
+    alignItems: "center",
+    gap: 8,
+  },
+  sentIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#f3f0fa",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+  sentTitle: {
+    fontFamily: "Manrope_800ExtraBold",
+    fontSize: 17,
+    color: "#111827",
+  },
+  sentBody: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#6b6875",
+    textAlign: "center",
+  },
+  sentEmail: {
+    fontFamily: "Manrope_600SemiBold",
+    color: "#111827",
+  },
+  sentActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    marginTop: 6,
+  },
+  resendBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: "#f3f0fa",
+  },
+  resendText: {
+    fontFamily: "Manrope_600SemiBold",
+    fontSize: 13,
+    color: "#250e5e",
+  },
+  changeEmailText: {
+    fontFamily: "Manrope_600SemiBold",
+    fontSize: 13,
+    color: "#6b6875",
   },
   buttonDisabled: {
     opacity: 0.65,
@@ -436,7 +498,9 @@ const styles = StyleSheet.create({
   },
   footer: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "center",
+    alignItems: "center",
     marginTop: 28,
   },
   footerText: {

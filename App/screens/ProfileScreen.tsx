@@ -162,20 +162,21 @@ const Profile = () => {
           <ChevronRight color="#64748B" size={18} />
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={handleSignOut} style={styles.menuItem}>
-          <View style={styles.left}>
-            <LogOut color="#EF4444" size={20} />
-            <Text style={[styles.logoutText]}>Logout</Text>
-          </View>
-
-          <ChevronRight color="#64748B" size={18} />
-        </TouchableOpacity>
         <TouchableOpacity
           onPress={requestNotificationPermission}
           style={styles.menuItem}
         >
           <View>
             <Text>Request Permission</Text>
+          </View>
+
+          <ChevronRight color="#64748B" size={18} />
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={handleSignOut} style={styles.menuItem}>
+          <View style={styles.left}>
+            <LogOut color="#EF4444" size={20} />
+            <Text style={[styles.logoutText]}>Logout</Text>
           </View>
 
           <ChevronRight color="#64748B" size={18} />
