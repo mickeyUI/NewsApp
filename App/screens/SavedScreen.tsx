@@ -11,11 +11,13 @@ import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { ArrowLeft, Bookmark } from "lucide-react-native";
 import { useFonts, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
 import { getSavedPosts } from "../hooks/savedPosts";
+import { useTheme } from "../hooks/themeContext";
 import PostCard from "../components/PostCard";
 import { FeedSkeletonList } from "../components/SkeletonLoader";
 
 export default function SavedScreen() {
   const navigation = useNavigation<any>();
+  const { theme } = useTheme();
   useFonts({ Manrope_800ExtraBold });
 
   const [posts, setPosts] = useState<any[]>([]);
@@ -39,20 +41,26 @@ export default function SavedScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
-      <View style={styles.header}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: theme.background }]}
+      edges={["top"]}
+    >
+      <View style={[styles.header, { backgroundColor: theme.background }]}>
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.iconBtn}
+          style={[
+            styles.iconBtn,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
           hitSlop={8}
           accessibilityLabel="Go back"
         >
-          <ArrowLeft color="#111827" size={20} strokeWidth={2.2} />
+          <ArrowLeft color={theme.icon} size={20} strokeWidth={2.2} />
         </Pressable>
 
         <View style={styles.titleWrap}>
-          <Text style={styles.title}>Saved</Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.title, { color: theme.text }]}>Saved</Text>
+          <Text style={[styles.subtitle, { color: theme.textSubtle }]}>
             {posts.length} {posts.length === 1 ? "article" : "articles"}
           </Text>
         </View>
@@ -78,9 +86,11 @@ export default function SavedScreen() {
           )}
           ListEmptyComponent={
             <View style={styles.centered}>
-              <Bookmark color="#b9b6c2" size={34} />
-              <Text style={styles.emptyTitle}>Nothing saved yet</Text>
-              <Text style={styles.emptyText}>
+              <Bookmark color={theme.placeholder} size={34} />
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                Nothing saved yet
+              </Text>
+              <Text style={[styles.emptyText, { color: theme.textSubtle }]}>
                 Tap the bookmark on any article to keep it here for later.
               </Text>
             </View>

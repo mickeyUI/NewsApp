@@ -32,6 +32,7 @@ import {
   markNotificationRead,
 } from "../hooks/notificationsStorage";
 import { getContext } from "../hooks/context";
+import { useTheme } from "../hooks/themeContext";
 
 type NotificationRow = AppNotification & {
   fromDatabase?: boolean;
@@ -51,6 +52,7 @@ const formatRelative = (dateString: string) => {
 export default function NotificationsScreen() {
   const navigation = useNavigation<any>();
   const { refreshUnreadCount } = getContext();
+  const { theme } = useTheme();
   useFonts({ Manrope_600SemiBold, Manrope_800ExtraBold });
 
   const [items, setItems] = useState<NotificationRow[]>([]);
@@ -173,27 +175,38 @@ export default function NotificationsScreen() {
   const hasUnread = items.some((item) => !item.read);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
-      <View style={styles.header}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: theme.background }]}
+      edges={["top"]}
+    >
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: theme.surface,
+            borderBottomColor: theme.divider,
+          },
+        ]}
+      >
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.iconBtn}
+          style={[styles.iconBtn, { backgroundColor: theme.background }]}
           hitSlop={8}
           accessibilityLabel="Go back"
         >
-          <ArrowLeft color="#111827" size={20} strokeWidth={2.2} />
+          <ArrowLeft color={theme.icon} size={20} strokeWidth={2.2} />
         </Pressable>
 
-        <Text style={styles.title}>Notifications</Text>
+        <Text style={[styles.title, { color: theme.text }]}>Notifications</Text>
 
         {hasUnread ? (
           <Pressable
             onPress={handleMarkAllRead}
-            style={styles.iconBtn}
+            style={[styles.iconBtn, { backgroundColor: theme.background }]}
             hitSlop={8}
             accessibilityLabel="Mark all read"
           >
-            <CheckCheck color="#250e5e" size={18} />
+            <CheckCheck color={theme.accent} size={18} />
           </Pressable>
         ) : (
           <View style={styles.placeholderBtn} />
@@ -202,7 +215,7 @@ export default function NotificationsScreen() {
 
       {loading ? (
         <View style={styles.empty}>
-          <ActivityIndicator size="small" color="#250e5e" />
+          <ActivityIndicator size="small" color={theme.accent} />
         </View>
       ) : (
         <FlatList
@@ -212,28 +225,47 @@ export default function NotificationsScreen() {
           showsVerticalScrollIndicator={false}
           refreshing={refreshing}
           onRefresh={onRefresh}
-          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          ItemSeparatorComponent={() => (
+            <View
+              style={[styles.separator, { backgroundColor: theme.divider }]}
+            />
+          )}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => handlePressItem(item)}
               style={({ pressed }) => [
                 styles.row,
-                pressed && styles.rowPressed,
+                { backgroundColor: theme.surface },
+                pressed && { backgroundColor: theme.pressed },
               ]}
             >
               <View style={styles.dotSlot}>
-                {!item.read ? <View style={styles.unreadDot} /> : null}
+                {!item.read ? (
+                  <View
+                    style={[
+                      styles.unreadDot,
+                      { backgroundColor: theme.breaking },
+                    ]}
+                  />
+                ) : null}
               </View>
 
               <View style={styles.rowBody}>
                 <View style={styles.metaRow}>
-                  <Text style={styles.breakingTag}>BREAKING</Text>
+                  <Text
+                    style={[styles.breakingTag, { color: theme.breaking }]}
+                  >
+                    BREAKING
+                  </Text>
                   {item.source ? (
-                    <Text style={styles.metaText} numberOfLines={1}>
+                    <Text
+                      style={[styles.metaText, { color: theme.textSubtle }]}
+                      numberOfLines={1}
+                    >
                       · {item.source}
                     </Text>
                   ) : null}
-                  <Text style={styles.metaText}>
+                  <Text style={[styles.metaText, { color: theme.textSubtle }]}>
                     · {formatRelative(item.receivedAt)}
                   </Text>
                 </View>
@@ -241,7 +273,7 @@ export default function NotificationsScreen() {
                 <Text
                   style={[
                     styles.headline,
-                    item.read && styles.headlineRead,
+                    { color: item.read ? theme.textSecondary : theme.text },
                   ]}
                   numberOfLines={2}
                 >
@@ -252,19 +284,21 @@ export default function NotificationsScreen() {
               {item.headerImage ? (
                 <Image
                   source={{ uri: item.headerImage }}
-                  style={styles.thumb}
+                  style={[styles.thumb, { backgroundColor: theme.thumbnailBg }]}
                   resizeMode="cover"
                 />
               ) : (
-                <ChevronRight color="#9ca3af" size={16} />
+                <ChevronRight color={theme.iconMuted} size={16} />
               )}
             </Pressable>
           )}
           ListEmptyComponent={
             <View style={styles.empty}>
-              <Bell color="#b9b6c2" size={32} />
-              <Text style={styles.emptyTitle}>No notifications yet</Text>
-              <Text style={styles.emptyText}>
+              <Bell color={theme.placeholder} size={32} />
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                No notifications yet
+              </Text>
+              <Text style={[styles.emptyText, { color: theme.textSubtle }]}>
                 Breaking news alerts will appear here as links to the full story.
               </Text>
             </View>

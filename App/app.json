@@ -2,6 +2,7 @@
   "expo": {
     "name": "ZenaOne",
     "slug": "mickeyas",
+    "scheme": "zenaone",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/zenaone-logo.jpeg",
@@ -21,7 +22,23 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/zenaone-logo.jpeg",
         "backgroundColor": "#ffffff"
-      }
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "newsapp-9d962.firebaseapp.com"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
     },
     "plugins": [
       "@react-native-firebase/app",

@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react-native";
+import { useTheme } from "../hooks/themeContext";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const CARD_GAP = 12;
@@ -39,6 +40,7 @@ const formatRelativeTime = (dateString?: string) => {
 };
 
 export default function BreakingNewsCarousel({ posts, onPressPost }: Props) {
+  const { theme } = useTheme();
   const listRef = useRef<FlatList<any>>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const pulse = useRef(new Animated.Value(1)).current;
@@ -80,7 +82,9 @@ export default function BreakingNewsCarousel({ posts, onPressPost }: Props) {
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
           <Animated.View style={[styles.liveDot, { opacity: pulse }]} />
-          <Text style={styles.headerLabel}>BREAKING COVERAGE</Text>
+          <Text style={[styles.headerLabel, { color: theme.breakingText }]}>
+            BREAKING COVERAGE
+          </Text>
         </View>
 
         {posts.length > 1 ? (
@@ -90,6 +94,7 @@ export default function BreakingNewsCarousel({ posts, onPressPost }: Props) {
               disabled={safeIndex === 0}
               style={({ pressed }) => [
                 styles.arrowBtn,
+                { backgroundColor: theme.arrowBtnBg },
                 safeIndex === 0 && styles.arrowBtnDisabled,
                 pressed && safeIndex > 0 && styles.pressed,
               ]}
@@ -104,6 +109,7 @@ export default function BreakingNewsCarousel({ posts, onPressPost }: Props) {
               disabled={safeIndex >= posts.length - 1}
               style={({ pressed }) => [
                 styles.arrowBtn,
+                { backgroundColor: theme.arrowBtnBg },
                 safeIndex >= posts.length - 1 && styles.arrowBtnDisabled,
                 pressed && safeIndex < posts.length - 1 && styles.pressed,
               ]}
@@ -197,7 +203,12 @@ export default function BreakingNewsCarousel({ posts, onPressPost }: Props) {
             return (
               <View
                 key={post.id}
-                style={[styles.dot, active ? styles.dotActive : styles.dotIdle]}
+                style={[
+                  styles.dot,
+                  active
+                    ? styles.dotActive
+                    : [styles.dotIdle, { backgroundColor: theme.dotIdle }],
+                ]}
               />
             );
           })}

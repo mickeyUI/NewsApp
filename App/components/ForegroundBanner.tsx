@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Bell, X } from "lucide-react-native";
 import { AppNotification } from "../hooks/notificationsStorage";
+import { useTheme } from "../hooks/themeContext";
 
 type Props = {
   notification: AppNotification | null;
@@ -16,6 +17,7 @@ export default function ForegroundBanner({
   onDismiss,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const { isDark, theme } = useTheme();
   const translateY = useRef(new Animated.Value(-140)).current;
   const opacity = useRef(new Animated.Value(0)).current;
 
@@ -61,18 +63,34 @@ export default function ForegroundBanner({
     >
       <Pressable
         onPress={() => onPress(notification)}
-        style={({ pressed }) => [styles.banner, pressed && styles.pressed]}
+        style={({ pressed }) => [
+          styles.banner,
+          isDark && {
+            backgroundColor: theme.surface,
+            borderColor: "rgba(251, 113, 133, 0.4)",
+          },
+          pressed && styles.pressed,
+        ]}
       >
         <View style={styles.iconBox}>
           <Bell color="#ffffff" size={16} strokeWidth={2.3} />
         </View>
 
         <View style={styles.textWrap}>
-          <Text style={styles.title} numberOfLines={1}>
+          <Text
+            style={[styles.title, { color: isDark ? theme.text : "#ffffff" }]}
+            numberOfLines={1}
+          >
             {notification.title}
           </Text>
           {notification.body ? (
-            <Text style={styles.body} numberOfLines={2}>
+            <Text
+              style={[
+                styles.body,
+                { color: isDark ? theme.textSecondary : "#cbd5e1" },
+              ]}
+              numberOfLines={2}
+            >
               {notification.body}
             </Text>
           ) : null}
@@ -87,7 +105,7 @@ export default function ForegroundBanner({
           style={styles.closeBtn}
           accessibilityLabel="Dismiss notification"
         >
-          <X color="#94a3b8" size={16} />
+          <X color={isDark ? theme.iconMuted : "#94a3b8"} size={16} />
         </Pressable>
       </Pressable>
     </Animated.View>

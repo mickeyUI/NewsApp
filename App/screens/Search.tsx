@@ -32,6 +32,7 @@ import {
   searchPosts,
 } from "../hooks/fireStoreOperations";
 import { logSearchEvent } from "../hooks/analytics";
+import { useTheme } from "../hooks/themeContext";
 import PostCard from "../components/PostCard";
 import { FeedSkeletonList } from "../components/SkeletonLoader";
 
@@ -57,6 +58,7 @@ const CATEGORIES = [
 
 export default function SearchScreen() {
   const navigation = useNavigation<any>();
+  const { theme } = useTheme();
   useFonts({ Manrope_800ExtraBold });
 
   const [query, setQuery] = useState("");
@@ -344,14 +346,17 @@ export default function SearchScreen() {
 
   const listHeader = hasSubmittedSearch ? (
     <View style={styles.resultsHeader}>
-      <Text style={styles.resultsCount}>
+      <Text style={[styles.resultsCount, { color: theme.text }]}>
         {loading
           ? "Searching…"
           : `${filteredResults.length} ${
               filteredResults.length === 1 ? "result" : "results"
             }`}
       </Text>
-      <Text style={styles.resultsFor} numberOfLines={1}>
+      <Text
+        style={[styles.resultsFor, { color: theme.textSubtle }]}
+        numberOfLines={1}
+      >
         for “{submittedQuery}”{category === "All" ? "" : ` in ${category}`}
       </Text>
     </View>
@@ -360,14 +365,20 @@ export default function SearchScreen() {
       {recent.length > 0 ? (
         <View style={styles.section}>
           <View style={styles.sectionHead}>
-            <Text style={styles.sectionTitle}>Recent searches</Text>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+              Recent searches
+            </Text>
             <Pressable
               onPress={clearRecent}
               hitSlop={10}
               style={styles.clearRecent}
             >
-              <Trash2 color="#8a8794" size={13} />
-              <Text style={styles.clearRecentText}>Clear</Text>
+              <Trash2 color={theme.iconMuted} size={13} />
+              <Text
+                style={[styles.clearRecentText, { color: theme.textSubtle }]}
+              >
+                Clear
+              </Text>
             </Pressable>
           </View>
 
@@ -378,11 +389,21 @@ export default function SearchScreen() {
                 onPress={() => submitSearch(item)}
                 style={({ pressed }) => [
                   styles.recentChip,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
-                <Clock color="#8a8794" size={12} />
-                <Text style={styles.recentChipText} numberOfLines={1}>
+                <Clock color={theme.iconMuted} size={12} />
+                <Text
+                  style={[
+                    styles.recentChipText,
+                    { color: theme.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
                   {item}
                 </Text>
               </Pressable>
@@ -392,7 +413,7 @@ export default function SearchScreen() {
       ) : null}
 
       <View style={[styles.sectionHead, styles.latestHead]}>
-        <Text style={styles.sectionTitle}>
+        <Text style={[styles.sectionTitle, { color: theme.text }]}>
           {category === "All" ? "Latest news" : `Latest in ${category}`}
         </Text>
       </View>
@@ -407,29 +428,36 @@ export default function SearchScreen() {
       if (error) {
         return (
           <View style={styles.state}>
-            <Inbox color="#b9b6c2" size={34} />
-            <Text style={styles.stateTitle}>Something went wrong</Text>
-            <Text style={styles.stateText}>{error}</Text>
+            <Inbox color={theme.placeholder} size={34} />
+            <Text style={[styles.stateTitle, { color: theme.text }]}>
+              Something went wrong
+            </Text>
+            <Text style={[styles.stateText, { color: theme.textSubtle }]}>
+              {error}
+            </Text>
             <Pressable
               onPress={() => runSearch(submittedQuery)}
               style={({ pressed }) => [
                 styles.retryBtn,
+                { backgroundColor: theme.accentSoft },
                 pressed && styles.pressed,
               ]}
             >
-              <RotateCw color="#250e5e" size={14} />
-              <Text style={styles.retryText}>Retry</Text>
+              <RotateCw color={theme.accentText} size={14} />
+              <Text style={[styles.retryText, { color: theme.accentText }]}>
+                Retry
+              </Text>
             </Pressable>
           </View>
         );
       }
       return (
         <View style={styles.state}>
-          <Inbox color="#b9b6c2" size={34} />
-          <Text style={styles.stateTitle}>
+          <Inbox color={theme.placeholder} size={34} />
+          <Text style={[styles.stateTitle, { color: theme.text }]}>
             No results for “{submittedQuery}”
           </Text>
-          <Text style={styles.stateText}>
+          <Text style={[styles.stateText, { color: theme.textSubtle }]}>
             Try a different keyword or category. Amharic and English both work.
           </Text>
         </View>
@@ -443,9 +471,13 @@ export default function SearchScreen() {
     if (error) {
       return (
         <View style={styles.state}>
-          <Inbox color="#b9b6c2" size={34} />
-          <Text style={styles.stateTitle}>Something went wrong</Text>
-          <Text style={styles.stateText}>{error}</Text>
+          <Inbox color={theme.placeholder} size={34} />
+          <Text style={[styles.stateTitle, { color: theme.text }]}>
+            Something went wrong
+          </Text>
+          <Text style={[styles.stateText, { color: theme.textSubtle }]}>
+            {error}
+          </Text>
           <Pressable
             onPress={() =>
               isBrowsingCategory
@@ -454,11 +486,14 @@ export default function SearchScreen() {
             }
             style={({ pressed }) => [
               styles.retryBtn,
+              { backgroundColor: theme.accentSoft },
               pressed && styles.pressed,
             ]}
           >
-            <RotateCw color="#250e5e" size={14} />
-            <Text style={styles.retryText}>Retry</Text>
+            <RotateCw color={theme.accentText} size={14} />
+            <Text style={[styles.retryText, { color: theme.accentText }]}>
+              Retry
+            </Text>
           </Pressable>
         </View>
       );
@@ -467,9 +502,11 @@ export default function SearchScreen() {
     if ((isBrowsingCategory ? filteredResults.length : latest.length) === 0) {
       return (
         <View style={styles.state}>
-          <Inbox color="#b9b6c2" size={34} />
-          <Text style={styles.stateTitle}>Nothing here yet</Text>
-          <Text style={styles.stateText}>
+          <Inbox color={theme.placeholder} size={34} />
+          <Text style={[styles.stateTitle, { color: theme.text }]}>
+            Nothing here yet
+          </Text>
+          <Text style={[styles.stateText, { color: theme.textSubtle }]}>
             News will show up here as it gets published.
           </Text>
         </View>
@@ -480,17 +517,27 @@ export default function SearchScreen() {
   })();
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: theme.background }]}
+      edges={["top"]}
+    >
       <View style={styles.headerArea}>
-        <Text style={styles.screenTitle}>Search</Text>
+        <Text style={[styles.screenTitle, { color: theme.accent }]}>
+          Search
+        </Text>
 
         <View style={styles.searchRow}>
-          <View style={styles.inputContainer}>
-            <Search color="#8a8794" size={18} strokeWidth={2} />
+          <View
+            style={[
+              styles.inputContainer,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Search color={theme.iconMuted} size={18} strokeWidth={2} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { color: theme.text }]}
               placeholder="Search news, topics, sources…"
-              placeholderTextColor="#9b98a5"
+              placeholderTextColor={theme.placeholder}
               value={query}
               onChangeText={(text) => {
                 setQuery(text);
@@ -510,7 +557,7 @@ export default function SearchScreen() {
                 hitSlop={8}
                 style={styles.clearBtn}
               >
-                <X color="#8a8794" size={16} strokeWidth={2} />
+                <X color={theme.iconMuted} size={16} strokeWidth={2} />
               </Pressable>
             ) : null}
           </View>
@@ -520,6 +567,7 @@ export default function SearchScreen() {
             disabled={!canSubmit}
             style={({ pressed }) => [
               styles.searchBtn,
+              { backgroundColor: theme.accent },
               !canSubmit && styles.searchBtnDisabled,
               pressed && canSubmit && styles.pressed,
             ]}
@@ -551,12 +599,18 @@ export default function SearchScreen() {
                 }}
                 style={({ pressed }) => [
                   styles.chip,
-                  active && styles.chipActive,
+                  {
+                    backgroundColor: active ? theme.accent : theme.surface,
+                    borderColor: active ? theme.accent : theme.border,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
                 <Text
-                  style={[styles.chipText, active && styles.chipTextActive]}
+                  style={[
+                    styles.chipText,
+                    { color: active ? "#FFFFFF" : theme.textSecondary },
+                  ]}
                 >
                   {item}
                 </Text>
@@ -592,18 +646,32 @@ export default function SearchScreen() {
                 onPress={() => submitSearch(item.term)}
                 style={({ pressed }) => [
                   styles.suggestionRow,
+                  {
+                    backgroundColor: theme.surface,
+                    borderBottomColor: theme.borderSubtle,
+                  },
                   pressed && styles.pressed,
                 ]}
               >
                 {item.isRecent ? (
-                  <Clock color="#8a8794" size={16} />
+                  <Clock color={theme.iconMuted} size={16} />
                 ) : (
-                  <TrendingUp color="#250e5e" size={16} />
+                  <TrendingUp color={theme.accent} size={16} />
                 )}
 
-                <Text style={styles.suggestionText} numberOfLines={1}>
+                <Text
+                  style={[
+                    styles.suggestionText,
+                    { color: theme.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
                   {before}
-                  <Text style={styles.suggestionMatch}>{match}</Text>
+                  <Text
+                    style={[styles.suggestionMatch, { color: theme.text }]}
+                  >
+                    {match}
+                  </Text>
                   {after}
                 </Text>
 
@@ -616,18 +684,18 @@ export default function SearchScreen() {
                   style={styles.fillBtn}
                   accessibilityLabel={`Fill ${item.term}`}
                 >
-                  <ArrowUpLeft color="#8a8794" size={16} />
+                  <ArrowUpLeft color={theme.iconMuted} size={16} />
                 </Pressable>
               </Pressable>
             );
           }}
           ListEmptyComponent={
             <View style={styles.state}>
-              <Search color="#b9b6c2" size={32} />
-              <Text style={styles.stateTitle}>
+              <Search color={theme.placeholder} size={32} />
+              <Text style={[styles.stateTitle, { color: theme.text }]}>
                 Press search to find “{trimmedQuery}”
               </Text>
-              <Text style={styles.stateText}>
+              <Text style={[styles.stateText, { color: theme.textSubtle }]}>
                 Tap the search button or keyboard Search key to see matching
                 stories.
               </Text>
@@ -650,7 +718,9 @@ export default function SearchScreen() {
           ListFooterComponent={
             (hasSubmittedSearch || isBrowsingCategory) &&
             filteredResults.length > 0 ? (
-              <Text style={styles.listFooterText}>
+              <Text
+                style={[styles.listFooterText, { color: theme.textSubtle }]}
+              >
                 {hasMoreResults
                   ? `Showing ${visibleResults.length} of ${filteredResults.length}`
                   : `End of results · ${filteredResults.length} ${

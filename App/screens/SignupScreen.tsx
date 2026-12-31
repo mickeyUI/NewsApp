@@ -29,11 +29,14 @@ import {
   tryCompleteEmailLinkSignIn,
 } from "../hooks/emailLinkAuth";
 import { getContext } from "../hooks/context";
+import { useTheme } from "../hooks/themeContext";
 import { FadeInView } from "../components/SkeletonLoader";
 import GoogleIcon from "../components/GoogleIcon";
 
 export default function SignupScreen() {
   const navigation = useNavigation<any>();
+  const { isDark, theme } = useTheme();
+  const onAccentText = isDark ? theme.background : "#ffffff";
   const {
     pendingPostId,
     setPendingPostId,
@@ -128,7 +131,10 @@ export default function SignupScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: theme.background }]}
+      edges={["top", "bottom"]}
+    >
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -140,16 +146,35 @@ export default function SignupScreen() {
         >
           <FadeInView duration={280} offsetY={12}>
             <View style={styles.header}>
-              <Text style={styles.brand}>ZenaOne</Text>
-              <Text style={styles.title}>Create account</Text>
-              <Text style={styles.subtitle}>
+              <Text style={[styles.brand, { color: theme.accentText }]}>
+                ZenaOne
+              </Text>
+              <Text style={[styles.title, { color: theme.text }]}>
+                Create account
+              </Text>
+              <Text style={[styles.subtitle, { color: theme.textMuted }]}>
                 Sign up to get personalized Ethiopian news and save stories.
               </Text>
             </View>
 
             {errorMessage ? (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{errorMessage}</Text>
+              <View
+                style={[
+                  styles.errorBox,
+                  isDark && {
+                    backgroundColor: "rgba(239, 68, 68, 0.14)",
+                    borderColor: "rgba(248, 113, 113, 0.4)",
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.errorText,
+                    { color: isDark ? "#FCA5A5" : "#b91c1c" },
+                  ]}
+                >
+                  {errorMessage}
+                </Text>
               </View>
             ) : null}
 
@@ -158,7 +183,14 @@ export default function SignupScreen() {
                 <Pressable
                   style={({ pressed }) => [
                     styles.choiceButton,
-                    showEmailForm && styles.choiceButtonActive,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                    },
+                    showEmailForm && {
+                      backgroundColor: theme.accent,
+                      borderColor: theme.accent,
+                    },
                     isBusy && styles.buttonDisabled,
                     pressed && !isBusy && styles.pressed,
                   ]}
@@ -169,13 +201,14 @@ export default function SignupScreen() {
                   disabled={isBusy}
                 >
                   <Mail
-                    color={showEmailForm ? "#ffffff" : "#250e5e"}
+                    color={showEmailForm ? onAccentText : theme.accentText}
                     size={17}
                   />
                   <Text
                     style={[
                       styles.choiceButtonText,
-                      showEmailForm && styles.choiceButtonTextActive,
+                      { color: theme.text },
+                      showEmailForm && { color: onAccentText },
                     ]}
                     maxFontSizeMultiplier={1.15}
                   >
@@ -186,6 +219,10 @@ export default function SignupScreen() {
                 <Pressable
                   style={({ pressed }) => [
                     styles.choiceButton,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                    },
                     isBusy && styles.buttonDisabled,
                     pressed && !isBusy && styles.pressed,
                   ]}
@@ -193,12 +230,12 @@ export default function SignupScreen() {
                   disabled={isBusy}
                 >
                   {loadingMode === "google" ? (
-                    <ActivityIndicator color="#250e5e" />
+                    <ActivityIndicator color={theme.accentText} />
                   ) : (
                     <>
                       <GoogleIcon size={18} />
                       <Text
-                        style={styles.choiceButtonText}
+                        style={[styles.choiceButtonText, { color: theme.text }]}
                         maxFontSizeMultiplier={1.15}
                       >
                         Google
@@ -215,26 +252,58 @@ export default function SignupScreen() {
                   style={styles.emailFields}
                 >
                   {linkSentTo ? (
-                    <View style={styles.sentCard}>
-                      <View style={styles.sentIconWrap}>
-                        <MailCheck color="#250e5e" size={22} />
+                    <View
+                      style={[
+                        styles.sentCard,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.sentIconWrap,
+                          { backgroundColor: theme.accentSoft },
+                        ]}
+                      >
+                        <MailCheck color={theme.accentText} size={22} />
                       </View>
-                      <Text style={styles.sentTitle}>Check your inbox</Text>
-                      <Text style={styles.sentBody}>
+                      <Text style={[styles.sentTitle, { color: theme.text }]}>
+                        Check your inbox
+                      </Text>
+                      <Text
+                        style={[styles.sentBody, { color: theme.textMuted }]}
+                      >
                         We sent a verification link to{" "}
-                        <Text style={styles.sentEmail}>{linkSentTo}</Text>. Tap
-                        it on this phone to sign in automatically.
+                        <Text style={[styles.sentEmail, { color: theme.text }]}>
+                          {linkSentTo}
+                        </Text>
+                        . Tap it on this phone to sign in automatically.
                       </Text>
                       <View style={styles.sentActions}>
                         <Pressable
                           onPress={() => handleSendLink(linkSentTo)}
                           disabled={isBusy}
-                          style={styles.resendBtn}
+                          style={[
+                            styles.resendBtn,
+                            { backgroundColor: theme.accentSoft },
+                          ]}
                         >
                           {loadingMode === "email" ? (
-                            <ActivityIndicator size="small" color="#250e5e" />
+                            <ActivityIndicator
+                              size="small"
+                              color={theme.accentText}
+                            />
                           ) : (
-                            <Text style={styles.resendText}>Resend link</Text>
+                            <Text
+                              style={[
+                                styles.resendText,
+                                { color: theme.accentText },
+                              ]}
+                            >
+                              Resend link
+                            </Text>
                           )}
                         </Pressable>
                         <Pressable
@@ -244,7 +313,12 @@ export default function SignupScreen() {
                           }}
                           disabled={isBusy}
                         >
-                          <Text style={styles.changeEmailText}>
+                          <Text
+                            style={[
+                              styles.changeEmailText,
+                              { color: theme.textMuted },
+                            ]}
+                          >
                             Use different email
                           </Text>
                         </Pressable>
@@ -252,12 +326,20 @@ export default function SignupScreen() {
                     </View>
                   ) : (
                     <>
-                      <View style={styles.inputWrap}>
-                        <Mail color="#8a8794" size={18} />
+                      <View
+                        style={[
+                          styles.inputWrap,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                      >
+                        <Mail color={theme.iconMuted} size={18} />
                         <TextInput
-                          style={styles.input}
+                          style={[styles.input, { color: theme.text }]}
                           placeholder="Email address"
-                          placeholderTextColor="#9b98a5"
+                          placeholderTextColor={theme.placeholder}
                           value={email}
                           onChangeText={(text) => {
                             setEmail(text);
@@ -276,6 +358,7 @@ export default function SignupScreen() {
                       <Pressable
                         style={({ pressed }) => [
                           styles.primaryButton,
+                          { backgroundColor: theme.accent },
                           isBusy && styles.buttonDisabled,
                           pressed && !isBusy && styles.pressed,
                         ]}
@@ -283,9 +366,14 @@ export default function SignupScreen() {
                         disabled={isBusy}
                       >
                         {loadingMode === "email" ? (
-                          <ActivityIndicator color="#ffffff" />
+                          <ActivityIndicator color={onAccentText} />
                         ) : (
-                          <Text style={styles.primaryButtonText}>
+                          <Text
+                            style={[
+                              styles.primaryButtonText,
+                              { color: onAccentText },
+                            ]}
+                          >
                             {pendingEmailLinkUrl
                               ? "Verify & Sign Up"
                               : "Send Sign-Up Link"}
@@ -299,7 +387,10 @@ export default function SignupScreen() {
             </View>
 
             <View style={styles.footer}>
-              <Text style={styles.footerText} maxFontSizeMultiplier={1.15}>
+              <Text
+                style={[styles.footerText, { color: theme.textMuted }]}
+                maxFontSizeMultiplier={1.15}
+              >
                 Already have an account?{" "}
               </Text>
               <Pressable
@@ -307,7 +398,10 @@ export default function SignupScreen() {
                 disabled={isBusy}
                 hitSlop={8}
               >
-                <Text style={styles.linkText} maxFontSizeMultiplier={1.15}>
+                <Text
+                  style={[styles.linkText, { color: theme.accentText }]}
+                  maxFontSizeMultiplier={1.15}
+                >
                   Log In
                 </Text>
               </Pressable>

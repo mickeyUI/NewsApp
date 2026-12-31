@@ -9,10 +9,12 @@ import { useNavigation } from "@react-navigation/native";
 import { auth } from "../config/firebaseConfig";
 import { getLocalOnboarded, navigateAfterAuth } from "../hooks/authRouting";
 import { getContext } from "../hooks/context";
+import { useTheme } from "../hooks/themeContext";
 
 const MIN_SPLASH_MS = 1600;
 
 export default function SplashScreen() {
+  const { isDark, theme } = useTheme();
   const { pendingPostId, setPendingPostId } = getContext();
   const pendingRef = useRef(pendingPostId);
   pendingRef.current = pendingPostId;
@@ -83,7 +85,12 @@ export default function SplashScreen() {
   }, [navigation, setPendingPostId]);
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        { backgroundColor: isDark ? theme.background : theme.surface },
+      ]}
+    >
       <LottieView
         source={require("../assets/zenaone_splash.json")}
         autoPlay

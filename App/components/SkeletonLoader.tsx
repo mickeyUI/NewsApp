@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Animated, Easing, StyleProp, StyleSheet, View, ViewStyle } from "react-native";
+import { useTheme } from "../hooks/themeContext";
 
 type FadeInViewProps = {
   children: React.ReactNode;
@@ -90,14 +91,30 @@ function SkeletonBox({
   style?: StyleProp<ViewStyle>;
   pulse: Animated.Value;
 }) {
-  return <Animated.View style={[styles.box, style, { opacity: pulse }]} />;
+  const { theme } = useTheme();
+  return (
+    <Animated.View
+      style={[
+        styles.box,
+        { backgroundColor: theme.skeleton },
+        style,
+        { opacity: pulse },
+      ]}
+    />
+  );
 }
 
 export function PostCardSkeleton() {
   const pulse = usePulseOpacity();
+  const { theme } = useTheme();
 
   return (
-    <View style={styles.card}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: theme.card, borderColor: theme.borderSubtle },
+      ]}
+    >
       <View style={styles.cardRow}>
         <View style={styles.cardBody}>
           <SkeletonBox pulse={pulse} style={[styles.pill, { width: 84 }]} />
@@ -132,10 +149,16 @@ export function FeedSkeletonList({
 
 export function PostViewSkeleton() {
   const pulse = usePulseOpacity();
+  const { theme } = useTheme();
 
   return (
-    <View style={styles.articleWrap}>
-      <View style={styles.articleHeader}>
+    <View style={[styles.articleWrap, { backgroundColor: theme.background }]}>
+      <View
+        style={[
+          styles.articleHeader,
+          { borderBottomColor: theme.divider },
+        ]}
+      >
         <SkeletonBox pulse={pulse} style={styles.headerBtn} />
         <View style={styles.headerCenter}>
           <SkeletonBox pulse={pulse} style={[styles.lineSm, { width: 110 }]} />

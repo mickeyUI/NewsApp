@@ -39,6 +39,7 @@ import {
   setPreferredLanguage,
 } from "../hooks/userPersonalization";
 import { logArticleView, logShareEvent } from "../hooks/analytics";
+import { useTheme } from "../hooks/themeContext";
 import { RootStackParamList } from "../navigation/types";
 import { FadeInView, PostViewSkeleton } from "../components/SkeletonLoader";
 
@@ -106,6 +107,7 @@ export default function PostView() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, "PostView">>();
   const { postId } = route.params;
+  const { theme } = useTheme();
 
   const [fontsLoaded, fontError] = useFonts({
     Manrope_500Medium,
@@ -277,7 +279,10 @@ export default function PostView() {
 
   if (loading || (!fontsLoaded && !fontError)) {
     return (
-      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+      <SafeAreaView
+        style={[styles.safe, { backgroundColor: theme.background }]}
+        edges={["top", "bottom"]}
+      >
         <PostViewSkeleton />
       </SafeAreaView>
     );
@@ -285,28 +290,45 @@ export default function PostView() {
 
   if (error || !post) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.header}>
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+        <View
+          style={[
+            styles.header,
+            {
+              backgroundColor: theme.surfaceAlt,
+              borderBottomColor: theme.border,
+            },
+          ]}
+        >
           <Pressable
             onPress={() => navigation.goBack()}
-            style={styles.iconBtn}
+            style={[
+              styles.iconBtn,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
             hitSlop={8}
           >
-            <ArrowLeft color="#111827" size={20} strokeWidth={2.2} />
+            <ArrowLeft color={theme.icon} size={20} strokeWidth={2.2} />
           </Pressable>
           <View style={styles.headerCenter}>
-            <Text style={styles.headerSource}>Article</Text>
+            <Text style={[styles.headerSource, { color: theme.textSecondary }]}>
+              Article
+            </Text>
           </View>
           <View style={styles.iconBtnPlaceholder} />
         </View>
 
         <View style={styles.centered}>
-          <Text style={styles.errorTitle}>{error ?? "Article not found"}</Text>
+          <Text style={[styles.errorTitle, { color: theme.text }]}>
+            {error ?? "Article not found"}
+          </Text>
           <Pressable
             onPress={() => navigation.goBack()}
-            style={styles.retryBtn}
+            style={[styles.retryBtn, { backgroundColor: theme.accentSoft }]}
           >
-            <Text style={styles.retryText}>Go back</Text>
+            <Text style={[styles.retryText, { color: theme.accentText }]}>
+              Go back
+            </Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -314,79 +336,116 @@ export default function PostView() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <View style={styles.header}>
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: theme.surface }]}
+      edges={["top", "bottom"]}
+    >
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: theme.surfaceAlt,
+            borderBottomColor: theme.border,
+          },
+        ]}
+      >
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.iconBtn}
+          style={[
+            styles.iconBtn,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
           hitSlop={8}
           accessibilityLabel="Go back"
         >
-          <ArrowLeft color="#111827" size={20} strokeWidth={2.2} />
+          <ArrowLeft color={theme.icon} size={20} strokeWidth={2.2} />
         </Pressable>
 
         <View style={styles.headerCenter}>
-          <Text style={styles.headerSource} numberOfLines={1}>
+          <Text
+            style={[styles.headerSource, { color: theme.textSecondary }]}
+            numberOfLines={1}
+          >
             {source}
           </Text>
-          <Text style={styles.headerCategory} numberOfLines={1}>
+          <Text
+            style={[styles.headerCategory, { color: theme.textMuted }]}
+            numberOfLines={1}
+          >
             {post.category || "News"}
           </Text>
         </View>
 
         <Pressable
           onPress={handleBookmark}
-          style={styles.iconBtn}
+          style={[
+            styles.iconBtn,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
           hitSlop={8}
           accessibilityLabel={saved ? "Remove from saved" : "Save article"}
         >
           <Animated.View style={{ transform: [{ scale: bookmarkScale }] }}>
             <Bookmark
-              color="#111827"
+              color={theme.icon}
               size={18}
               strokeWidth={2}
-              fill={saved ? "#111827" : "transparent"}
+              fill={saved ? theme.icon : "transparent"}
             />
           </Animated.View>
         </Pressable>
       </View>
 
       <ScrollView
-        style={styles.scroll}
+        style={[styles.scroll, { backgroundColor: theme.background }]}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         <FadeInView duration={260} offsetY={8}>
         <View style={styles.kickerRow}>
-          <Text style={styles.kicker}>{kicker}</Text>
-          <Text style={styles.readTime}>{minutes} min read</Text>
+          <Text style={[styles.kicker, { color: theme.kicker }]}>{kicker}</Text>
+          <Text style={[styles.readTime, { color: theme.textMuted }]}>
+            {minutes} min read
+          </Text>
         </View>
 
-        <Text style={styles.headline}>{post.summarizedText}</Text>
+        <Text style={[styles.headline, { color: theme.text }]}>
+          {post.summarizedText}
+        </Text>
 
         <View style={styles.bylineRow}>
-          <Text style={styles.byline} numberOfLines={1}>
+          <Text
+            style={[styles.byline, { color: theme.text }]}
+            numberOfLines={1}
+          >
             {byline}
           </Text>
-          <Text style={styles.datetime}>{formatDateTime(post.postedAt ?? post.scrapedAt)}</Text>
+          <Text style={[styles.datetime, { color: theme.textMuted }]}>
+            {formatDateTime(post.postedAt ?? post.scrapedAt)}
+          </Text>
         </View>
 
-        <View style={styles.divider} />
+        <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
         {post.headerImage ? (
           <Image
             source={{ uri: post.headerImage }}
             resizeMode="cover"
-            style={styles.image}
+            style={[styles.image, { backgroundColor: theme.thumbnailBg }]}
           />
         ) : null}
 
-        <Text style={styles.body}>{content}</Text>
+        <Text style={[styles.body, { color: theme.textBody }]}>{content}</Text>
 
         {relatedPosts.length > 0 ? (
           <View style={styles.relatedSection}>
-            <View style={styles.relatedDivider} />
-            <Text style={styles.relatedHeading}>
+            <View
+              style={[
+                styles.relatedDivider,
+                { backgroundColor: theme.borderSubtle },
+              ]}
+            />
+            <Text style={[styles.relatedHeading, { color: theme.text }]}>
               {relatedSameCategory && post.category
                 ? `More in ${post.category}`
                 : "More news"}
@@ -408,16 +467,25 @@ export default function PostView() {
                   }
                   style={({ pressed }) => [
                     styles.relatedRow,
-                    index > 0 && styles.relatedRowBorder,
+                    index > 0 && [
+                      styles.relatedRowBorder,
+                      { borderTopColor: theme.divider },
+                    ],
                     pressed && styles.relatedRowPressed,
                   ]}
                 >
                   <View style={styles.relatedBody}>
-                    <Text style={styles.relatedMeta} numberOfLines={1}>
+                    <Text
+                      style={[styles.relatedMeta, { color: theme.textSubtle }]}
+                      numberOfLines={1}
+                    >
                       {itemSource}
                       {itemTime ? ` · ${itemTime}` : ""}
                     </Text>
-                    <Text style={styles.relatedTitle} numberOfLines={2}>
+                    <Text
+                      style={[styles.relatedTitle, { color: theme.text }]}
+                      numberOfLines={2}
+                    >
                       {itemHeadline}
                     </Text>
                   </View>
@@ -426,10 +494,13 @@ export default function PostView() {
                     <Image
                       source={{ uri: item.headerImage }}
                       resizeMode="cover"
-                      style={styles.relatedThumb}
+                      style={[
+                        styles.relatedThumb,
+                        { backgroundColor: theme.thumbnailBg },
+                      ]}
                     />
                   ) : (
-                    <ChevronRight color="#9ca3af" size={16} />
+                    <ChevronRight color={theme.iconMuted} size={16} />
                   )}
                 </Pressable>
               );
@@ -439,19 +510,34 @@ export default function PostView() {
         </FadeInView>
       </ScrollView>
 
-      <View style={styles.footer}>
+      <View
+        style={[
+          styles.footer,
+          { backgroundColor: theme.surface, borderTopColor: theme.border },
+        ]}
+      >
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.footerBtn}
+          style={[
+            styles.footerBtn,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
           accessibilityLabel="Go back"
         >
-          <ChevronLeft color="#111827" size={20} strokeWidth={2.2} />
+          <ChevronLeft color={theme.icon} size={20} strokeWidth={2.2} />
         </Pressable>
 
         <Pressable
           onPress={toggleLanguage}
           disabled={!canToggle}
-          style={[styles.summaryBtn, !canToggle && styles.summaryBtnDisabled]}
+          style={[
+            styles.summaryBtn,
+            {
+              backgroundColor: canToggle
+                ? theme.primaryBtn
+                : theme.primaryBtnDisabled,
+            },
+          ]}
         >
           <Sparkles color="#ffffff" size={16} strokeWidth={2} />
           <Text style={styles.summaryText}>
@@ -463,11 +549,12 @@ export default function PostView() {
           onPress={handleShare}
           style={({ pressed }) => [
             styles.footerBtn,
-            pressed && styles.footerBtnPressed,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            pressed && { backgroundColor: theme.pressed },
           ]}
           accessibilityLabel="Share article"
         >
-          <Share2 color="#111827" size={18} strokeWidth={2.2} />
+          <Share2 color={theme.icon} size={18} strokeWidth={2.2} />
         </Pressable>
       </View>
     </SafeAreaView>

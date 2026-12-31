@@ -3,6 +3,8 @@ import { Alert, Linking, StyleSheet, Text, View } from "react-native";
 import {
   createStaticNavigation,
   createNavigationContainerRef,
+  DarkTheme,
+  DefaultTheme,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -18,6 +20,7 @@ import SignupScreen from "./screens/SignupScreen";
 import SavedScreen from "./screens/SavedScreen";
 import NotificationsScreen from "./screens/NotificationsScreen";
 import ForegroundBanner from "./components/ForegroundBanner";
+import ErrorBoundary from "./components/ErrorBoundary";
 import { RootStackParamList } from "./navigation/types";
 import { Home, SearchIcon, UserRound } from "lucide-react-native";
 import {
@@ -26,9 +29,10 @@ import {
   onNotificationOpenedApp,
   getInitialNotification,
 } from "@react-native-firebase/messaging";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { messaging } from "./config/firebaseConfig";
 import { getContext, NotificationProvider } from "./hooks/context";
+import { ThemeProvider, useTheme } from "./hooks/themeContext";
 import { logAuthEvent, logScreen } from "./hooks/analytics";
 import { tryCompleteEmailLinkSignIn } from "./hooks/emailLinkAuth";
 import { getAuthErrorMessage, navigateAfterAuth } from "./hooks/authRouting";
@@ -39,8 +43,6 @@ import {
 
 const TabGroup = createBottomTabNavigator({
   screenOptions: {
-    tabBarActiveTintColor: "#2c2b2e",
-    tabBarInactiveTintColor: "gray",
     tabBarActiveSize: 20,
     tabBarInactiveSize: 10,
     tabBarShowLabel: true,
@@ -175,6 +177,24 @@ function AppContent() {
     foregroundBanner,
     setForegroundBanner,
   } = getContext();
+  const { isDark, theme } = useTheme();
+
+  const navTheme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      dark: isDark,
+      colors: {
+        ...base.colors,
+        primary: theme.tabActive,
+        background: theme.background,
+        card: theme.tabBar,
+        text: theme.text,
+        border: theme.tabBarBorder,
+        notification: theme.breaking,
+      },
+    };
+  }, [isDark, theme]);
 
   const routeNameRef = useRef<string | undefined>(undefined);
   const pendingPostRef = useRef(pendingPostId);
@@ -293,9 +313,11 @@ function AppContent() {
   };
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1, backgroundColor: theme.background }}>
+      <StatusBar style={theme.statusBar} />
       <Navigation
         ref={navigationRef}
+        theme={navTheme}
         onReady={() => {
           const current = navigationRef.getCurrentRoute()?.name;
           routeNameRef.current = current;
@@ -320,11 +342,15 @@ function AppContent() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <NotificationProvider>
-        <AppContent />
-      </NotificationProvider>
-    </SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <NotificationProvider>
+            <AppContent />
+          </NotificationProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
 

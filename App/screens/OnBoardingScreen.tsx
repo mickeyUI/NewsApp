@@ -21,6 +21,7 @@ import { auth, db } from "../config/firebaseConfig";
 import { markOnboardedLocally } from "../hooks/authRouting";
 import { refreshPreferredCategories } from "../hooks/fireStoreOperations";
 import { getContext } from "../hooks/context";
+import { useTheme } from "../hooks/themeContext";
 import { FadeInView } from "../components/SkeletonLoader";
 
 const MAX_PREFERENCES = 5;
@@ -39,6 +40,8 @@ const CATEGORIES = [
 
 export default function OnboardingScreen() {
   const navigation = useNavigation<any>();
+  const { isDark, theme } = useTheme();
+  const onAccentText = isDark ? theme.background : "#ffffff";
   const { pendingPostId, setPendingPostId } = getContext();
   useFonts({ Manrope_600SemiBold, Manrope_800ExtraBold });
 
@@ -120,22 +123,29 @@ export default function OnboardingScreen() {
   const canContinue = selectedPreferences.length > 0 && !loading;
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: theme.background }]}
+      edges={["top", "bottom"]}
+    >
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         <FadeInView duration={280} offsetY={12}>
           <View style={styles.header}>
-            <Text style={styles.eyebrow}>PERSONALIZE FEED</Text>
-            <Text style={styles.title}>Pick your topics</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.eyebrow, { color: theme.accentText }]}>
+              PERSONALIZE FEED
+            </Text>
+            <Text style={[styles.title, { color: theme.text }]}>
+              Pick your topics
+            </Text>
+            <Text style={[styles.subtitle, { color: theme.textMuted }]}>
               Choose up to {MAX_PREFERENCES} categories you care about most.
             </Text>
           </View>
 
           <View style={styles.countRow}>
-            <Text style={styles.countText}>
+            <Text style={[styles.countText, { color: theme.textMuted }]}>
               {selectedPreferences.length} of {MAX_PREFERENCES} selected
             </Text>
             {selectedPreferences.length > 0 ? (
@@ -145,8 +155,10 @@ export default function OnboardingScreen() {
                 hitSlop={8}
                 style={styles.resetBtn}
               >
-                <RotateCcw color="#6b6875" size={13} />
-                <Text style={styles.resetText}>Reset</Text>
+                <RotateCcw color={theme.textMuted} size={13} />
+                <Text style={[styles.resetText, { color: theme.textMuted }]}>
+                  Reset
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -162,7 +174,14 @@ export default function OnboardingScreen() {
                   key={category}
                   style={({ pressed }) => [
                     styles.chip,
-                    isSelected && styles.chipSelected,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                    },
+                    isSelected && {
+                      backgroundColor: theme.accent,
+                      borderColor: theme.accent,
+                    },
                     chipDisabled && !isSelected && styles.chipDisabled,
                     pressed && !chipDisabled && styles.pressed,
                   ]}
@@ -170,12 +189,13 @@ export default function OnboardingScreen() {
                   disabled={chipDisabled}
                 >
                   {isSelected ? (
-                    <Check color="#ffffff" size={14} strokeWidth={2.5} />
+                    <Check color={onAccentText} size={14} strokeWidth={2.5} />
                   ) : null}
                   <Text
                     style={[
                       styles.chipText,
-                      isSelected && styles.chipTextSelected,
+                      { color: theme.textBody },
+                      isSelected && { color: onAccentText },
                     ]}
                   >
                     {category}
@@ -188,6 +208,7 @@ export default function OnboardingScreen() {
           <Pressable
             style={({ pressed }) => [
               styles.button,
+              { backgroundColor: theme.accent },
               !canContinue && styles.buttonDisabled,
               pressed && canContinue && styles.pressed,
             ]}
@@ -195,9 +216,11 @@ export default function OnboardingScreen() {
             disabled={!canContinue}
           >
             {loading ? (
-              <ActivityIndicator color="#ffffff" />
+              <ActivityIndicator color={onAccentText} />
             ) : (
-              <Text style={styles.buttonText}>Continue</Text>
+              <Text style={[styles.buttonText, { color: onAccentText }]}>
+                Continue
+              </Text>
             )}
           </Pressable>
         </FadeInView>

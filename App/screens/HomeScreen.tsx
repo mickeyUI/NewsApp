@@ -15,7 +15,9 @@ import {
   loadBreakingNews,
   incrementViewsForPosts,
 } from "../hooks/fireStoreOperations";
+import { loadHomeFeedCache, saveHomeFeedCache } from "../hooks/feedCache";
 import { getContext } from "../hooks/context";
+import { useTheme } from "../hooks/themeContext";
 import { requestNotificationPermissionOnce } from "../hooks/notificationPermission";
 import PostCard from "../components/PostCard";
 import BreakingNewsCarousel from "../components/BreakingNewsCarousel";
@@ -43,7 +45,18 @@ export default function HomeScreen() {
   const [hasMore, setHasMore] = useState(true);
   const loadingMoreRef = useRef(false);
   const refreshingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const fetchRequestIdRef = useRef(0);
+  const breakingNewsRef = useRef<any[]>([]);
   const navigation = useNavigation<any>();
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+  const { theme } = useTheme();
 
   const { pendingPostId, setPendingPostId, unreadCount } = getContext();
   useEffect(() => {
@@ -52,46 +65,110 @@ export default function HomeScreen() {
     setPendingPostId(null);
   }, [pendingPostId, navigation, setPendingPostId]);
 
-  const fetchInitial = useCallback(async (forceServer = false) => {
-    setLoading(true);
-    setFeedError(null);
-    setLoadMoreError(false);
+  const fetchInitial = useCallback(
+    async (forceServer = false, silent = false) => {
+      const requestId = ++fetchRequestIdRef.current;
 
-    try {
-      const [unseenPosts, breaking] = await Promise.all([
-        pullFeed(50, { reset: true, forceServer }),
-        loadBreakingNews(5, { forceServer }).catch(() => []),
-      ]);
+      if (!silent) {
+        setLoading(true);
+        setFeedError(null);
+        setLoadMoreError(false);
+      }
 
-      const rankedPosts =
-        unseenPosts.length > 0
-          ? unseenPosts
-          : await pullFeed(50, {
-              reset: true,
-              ignoreViewed: true,
-              forceServer,
-            });
+      try {
+        const [unseenPosts, breaking] = await Promise.all([
+          pullFeed(50, { reset: true, forceServer }),
+          loadBreakingNews(5, { forceServer }).catch(() => null),
+        ]);
 
-      const firstFive = rankedPosts.slice(0, 5);
+        const rankedPosts =
+          unseenPosts.length > 0
+            ? unseenPosts
+            : await pullFeed(50, {
+                reset: true,
+                ignoreViewed: true,
+                forceServer,
+              });
 
-      setBreakingNews(breaking);
-      setProducts(firstFive);
-      setQueue(rankedPosts.slice(5));
-      setHasMore(true);
+        if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) {
+          return;
+        }
 
-      // don't let storage bookkeeping hold the screen hostage
-      void incrementViewsForPosts(firstFive);
-    } catch (error: any) {
-      const code = error?.code ? ` (${error.code})` : "";
-      console.warn("Couldn't load the feed:", error?.message ?? error);
-      setFeedError(`Couldn't load the feed${code}.`);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+        const firstFive = rankedPosts.slice(0, 5);
+        const rest = rankedPosts.slice(5);
+        const nextBreaking =
+          breaking !== null ? breaking : breakingNewsRef.current;
+
+        if (breaking !== null) {
+          breakingNewsRef.current = breaking;
+          setBreakingNews(breaking);
+        }
+        setProducts(firstFive);
+        setQueue(rest);
+        setHasMore(true);
+        setFeedError(null);
+        setLoadMoreError(false);
+
+        void saveHomeFeedCache({
+          products: firstFive,
+          queue: rest,
+          breakingNews: nextBreaking,
+        });
+
+        // don't let storage bookkeeping hold the screen hostage
+        void incrementViewsForPosts(firstFive);
+      } catch (error: any) {
+        if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) {
+          return;
+        }
+        const code = error?.code ? ` (${error.code})` : "";
+        console.warn("Couldn't load the feed:", error?.message ?? error);
+        if (!silent) {
+          setFeedError(`Couldn't load the feed${code}.`);
+        }
+      } finally {
+        if (
+          !silent &&
+          isMountedRef.current &&
+          requestId === fetchRequestIdRef.current
+        ) {
+          setLoading(false);
+        }
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
-    fetchInitial();
+    let cancelled = false;
+
+    const bootstrapFeed = async () => {
+      const cached = await loadHomeFeedCache();
+      if (cancelled || !isMountedRef.current) return;
+
+      const hasCachedContent =
+        cached !== null &&
+        (cached.products.length > 0 || cached.breakingNews.length > 0);
+
+      if (hasCachedContent) {
+        breakingNewsRef.current = cached.breakingNews;
+        setProducts(cached.products);
+        setQueue(cached.queue);
+        setBreakingNews(cached.breakingNews);
+        setFeedError(null);
+        setHasMore(true);
+        setLoading(false);
+        void fetchInitial(false, true);
+      } else {
+        void fetchInitial(false, false);
+      }
+    };
+
+    void bootstrapFeed();
+
+    return () => {
+      cancelled = true;
+    };
   }, [fetchInitial]);
 
   useEffect(() => {
@@ -157,6 +234,7 @@ export default function HomeScreen() {
   const handleRefresh = async () => {
     if (refreshingRef.current || loadingMoreRef.current) return;
 
+    const requestId = ++fetchRequestIdRef.current;
     refreshingRef.current = true;
     setRefreshing(true);
 
@@ -169,7 +247,7 @@ export default function HomeScreen() {
           ignoreViewed: false,
           forceServer: true,
         }),
-        loadBreakingNews(5, { forceServer: true }).catch(() => breakingNews),
+        loadBreakingNews(5, { forceServer: true }).catch(() => null),
       ]);
 
       // Fall back to all published posts if the user has already seen almost everything
@@ -182,6 +260,10 @@ export default function HomeScreen() {
               forceServer: true,
             });
 
+      if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) {
+        return;
+      }
+
       const fresh = rankedPosts.filter((post) => !currentIds.has(post.id));
       const alreadyShown = rankedPosts.filter((post) =>
         currentIds.has(post.id),
@@ -189,16 +271,31 @@ export default function HomeScreen() {
       const ordered = [...fresh, ...alreadyShown];
 
       const firstFive = ordered.slice(0, 5);
+      const rest = ordered.slice(5);
+      const nextBreaking =
+        breaking !== null ? breaking : breakingNewsRef.current;
 
-      setBreakingNews(breaking);
+      if (breaking !== null) {
+        breakingNewsRef.current = breaking;
+        setBreakingNews(breaking);
+      }
       setProducts(firstFive);
-      setQueue(ordered.slice(5));
+      setQueue(rest);
       setHasMore(true);
       setLoadMoreError(false);
       setFeedError(null);
 
+      void saveHomeFeedCache({
+        products: firstFive,
+        queue: rest,
+        breakingNews: nextBreaking,
+      });
+
       void incrementViewsForPosts(firstFive);
     } catch (err: any) {
+      if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) {
+        return;
+      }
       console.warn("Couldn't refresh the feed:", err?.message ?? err);
       if (products.length === 0) {
         const code = err?.code ? ` (${err.code})` : "";
@@ -208,7 +305,9 @@ export default function HomeScreen() {
       }
     } finally {
       refreshingRef.current = false;
-      setRefreshing(false);
+      if (isMountedRef.current) {
+        setRefreshing(false);
+      }
     }
   };
 
@@ -221,17 +320,27 @@ export default function HomeScreen() {
     }).format(new Date());
 
   const TopBar = () => (
-    <View style={Styles.topBar}>
-      <Text style={Styles.brandTitle}>ZenaOne</Text>
+    <View
+      style={[
+        Styles.topBar,
+        { backgroundColor: theme.surface, borderBottomColor: theme.divider },
+      ]}
+    >
+      <Text style={[Styles.brandTitle, { color: theme.text }]}>ZenaOne</Text>
       <Pressable
         onPress={() => navigation.navigate("Notifications")}
         style={({ pressed }) => [Styles.bellBtn, pressed && { opacity: 0.7 }]}
         hitSlop={10}
         accessibilityLabel="Notifications"
       >
-        <Bell color="#111827" size={22} strokeWidth={2} />
+        <Bell color={theme.icon} size={22} strokeWidth={2} />
         {unreadCount > 0 ? (
-          <View style={Styles.unreadBadge}>
+          <View
+            style={[
+              Styles.unreadBadge,
+              { backgroundColor: theme.breaking, borderColor: theme.surface },
+            ]}
+          >
             <Text style={Styles.unreadBadgeText}>
               {unreadCount > 9 ? "9+" : unreadCount}
             </Text>
@@ -243,8 +352,13 @@ export default function HomeScreen() {
 
   const SectionHeader = ({ topPadding = 12 }: { topPadding?: number }) => (
     <View style={[Styles.sectionHeader, { paddingTop: topPadding }]}>
-      <Text style={Styles.date}>{formatToday()}</Text>
-      <Text style={Styles.feedTitle} numberOfLines={1}>
+      <Text style={[Styles.date, { color: theme.textMuted }]}>
+        {formatToday()}
+      </Text>
+      <Text
+        style={[Styles.feedTitle, { color: theme.text }]}
+        numberOfLines={1}
+      >
         Today's News
       </Text>
     </View>
@@ -262,9 +376,12 @@ export default function HomeScreen() {
 
   if (loading || (!fontsLoaded && !fontError)) {
     return (
-      <SafeAreaView style={Styles.ParentContainer} edges={["top"]}>
+      <SafeAreaView
+        style={[Styles.ParentContainer, { backgroundColor: theme.surface }]}
+        edges={["top"]}
+      >
         <TopBar />
-        <View style={Styles.feedBody}>
+        <View style={[Styles.feedBody, { backgroundColor: theme.background }]}>
           <SectionHeader topPadding={14} />
           <FeedSkeletonList count={3} />
         </View>
@@ -273,10 +390,13 @@ export default function HomeScreen() {
   }
 
   return (
-    <SafeAreaView style={Styles.ParentContainer} edges={["top"]}>
+    <SafeAreaView
+      style={[Styles.ParentContainer, { backgroundColor: theme.surface }]}
+      edges={["top"]}
+    >
       <TopBar />
       <FlatList
-        style={Styles.feedBody}
+        style={[Styles.feedBody, { backgroundColor: theme.background }]}
         ListHeaderComponent={
           <View>
             <BreakingNewsCarousel
@@ -296,26 +416,35 @@ export default function HomeScreen() {
         removeClippedSubviews={true}
         ListFooterComponent={
           loadingMore ? (
-            <ActivityIndicator style={{ marginVertical: 16 }} />
+            <ActivityIndicator
+              color={theme.accent}
+              style={{ marginVertical: 16 }}
+            />
           ) : loadMoreError ? (
             <Pressable
               onPress={() => loadMore(true)}
-              style={Styles.footerRetry}
+              style={[Styles.footerRetry, { backgroundColor: theme.accentSoft }]}
             >
-              <Text style={Styles.footerRetryText}>
+              <Text
+                style={[Styles.footerRetryText, { color: theme.accentText }]}
+              >
                 Couldn't load more. Tap to retry
               </Text>
             </Pressable>
           ) : !hasMore && products.length > 0 ? (
-            <Text style={Styles.endText}>You're all caught up.</Text>
+            <Text style={[Styles.endText, { color: theme.textSubtle }]}>
+              You're all caught up.
+            </Text>
           ) : (
             <View style={{ height: 12 }} />
           )
         }
         ListEmptyComponent={
           <View style={Styles.emptyState}>
-            <Text style={Styles.emptyTitle}>{feedError ?? "No news yet"}</Text>
-            <Text style={Styles.emptyText}>
+            <Text style={[Styles.emptyTitle, { color: theme.text }]}>
+              {feedError ?? "No news yet"}
+            </Text>
+            <Text style={[Styles.emptyText, { color: theme.textSubtle }]}>
               {feedError
                 ? "Check your connection and try again."
                 : "Published posts will show up here."}
@@ -323,9 +452,11 @@ export default function HomeScreen() {
             {feedError ? (
               <Pressable
                 onPress={() => fetchInitial(true)}
-                style={Styles.retryBtn}
+                style={[Styles.retryBtn, { backgroundColor: theme.accentSoft }]}
               >
-                <Text style={Styles.retryText}>Retry</Text>
+                <Text style={[Styles.retryText, { color: theme.accentText }]}>
+                  Retry
+                </Text>
               </Pressable>
             ) : null}
           </View>

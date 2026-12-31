@@ -13,6 +13,7 @@ import {
   getCachedPreferredLanguage,
   getPreferredLanguage,
 } from "../hooks/userPersonalization";
+import { useTheme } from "../hooks/themeContext";
 
 type Props = {
   post: any;
@@ -55,6 +56,7 @@ function PostCard({
   onPress,
   timeStyle = "relative",
 }: Props) {
+  const { theme } = useTheme();
   const [preferredLang, setPreferredLang] = useState<"am" | "en" | null>(
     getCachedPreferredLanguage,
   );
@@ -140,6 +142,8 @@ function PostCard({
       style={[
         styles.card,
         {
+          backgroundColor: theme.card,
+          borderColor: theme.borderSubtle,
           opacity,
           transform: [{ translateY }, { scale }],
         },
@@ -153,14 +157,22 @@ function PostCard({
       >
         <View style={styles.mainRow}>
           <View style={styles.leftColumn}>
-            <Text style={styles.sourceText} numberOfLines={1}>
+            <Text
+              style={[styles.sourceText, { color: theme.textMuted }]}
+              numberOfLines={1}
+            >
               {sourceLabel}
             </Text>
 
-            <Text style={styles.title}>{headlineText}</Text>
+            <Text style={[styles.title, { color: theme.text }]}>
+              {headlineText}
+            </Text>
 
             {bodyPreview ? (
-              <Text style={styles.bodyPreview} numberOfLines={3}>
+              <Text
+                style={[styles.bodyPreview, { color: theme.textSecondary }]}
+                numberOfLines={3}
+              >
                 {bodyPreview}
               </Text>
             ) : null}
@@ -170,13 +182,13 @@ function PostCard({
             <Image
               source={{ uri: post.headerImage }}
               resizeMode="cover"
-              style={styles.thumbnail}
+              style={[styles.thumbnail, { backgroundColor: theme.thumbnailBg }]}
             />
           ) : null}
         </View>
 
         <View style={styles.footer}>
-          <Text style={styles.metaData}>
+          <Text style={[styles.metaData, { color: theme.textSubtle }]}>
             {timeStyle === "relative"
               ? timeAgo(dateSource)
               : formatDate(dateSource)}
@@ -184,12 +196,16 @@ function PostCard({
 
           <View style={styles.metrics}>
             <View style={styles.metric}>
-              <Eye color="#8a8794" size={13} strokeWidth={2} />
-              <Text style={styles.metricText}>{post.views ?? 0}</Text>
+              <Eye color={theme.iconMuted} size={13} strokeWidth={2} />
+              <Text style={[styles.metricText, { color: theme.textSubtle }]}>
+                {post.views ?? 0}
+              </Text>
             </View>
             <View style={styles.metric}>
-              <BookOpen color="#8a8794" size={13} strokeWidth={2} />
-              <Text style={styles.metricText}>{post.read ?? 0}</Text>
+              <BookOpen color={theme.iconMuted} size={13} strokeWidth={2} />
+              <Text style={[styles.metricText, { color: theme.textSubtle }]}>
+                {post.read ?? 0}
+              </Text>
             </View>
           </View>
         </View>
