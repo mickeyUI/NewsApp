@@ -220,7 +220,10 @@ export default function PostView() {
     const parts: string[] = [];
     if (headline) parts.push(headline);
     if (excerpt && excerpt !== headline) parts.push(excerpt);
-    parts.push(`— ${source} via ZenaOne`);
+    parts.push(`— ${source}`);
+    parts.push(
+      "Read more on ZenaOne · Install app:\nhttps://newsapp-9d962.firebaseapp.com",
+    );
 
     try {
       const result = await Share.share({

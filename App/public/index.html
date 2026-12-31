@@ -1,89 +1,280 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Welcome to Firebase Hosting</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ZenaOne — Ethiopian News, In Amharic &amp; English</title>
+    <meta
+      name="description"
+      content="Breaking news, personalized stories, and instant Amharic/English switching — all in one fast, clean app."
+    />
 
-    <!-- update the version number as needed -->
-    <script defer src="/__/firebase/13.5.1/firebase-app-compat.js"></script>
-    <!-- include only the Firebase features as you need -->
-    <script defer src="/__/firebase/13.5.1/firebase-auth-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-database-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-firestore-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-functions-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-messaging-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-storage-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-analytics-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-remote-config-compat.js"></script>
-    <script defer src="/__/firebase/13.5.1/firebase-performance-compat.js"></script>
-    <!-- 
-      initialize the SDK after all desired features are loaded, set useEmulator to false
-      to avoid connecting the SDK to running emulators.
-    -->
-    <script defer src="/__/firebase/init.js?useEmulator=true"></script>
+    <!-- Open Graph (Telegram, WhatsApp, Facebook preview card) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ZenaOne" />
+    <meta property="og:url" content="https://newsapp-9d962.firebaseapp.com/" />
+    <meta
+      property="og:title"
+      content="ZenaOne — Ethiopian News, In Amharic & English"
+    />
+    <meta
+      property="og:description"
+      content="Breaking coverage, personalized feed, offline bookmarks, and instant Amharic/English switching."
+    />
+    <meta
+      property="og:image"
+      content="https://newsapp-9d962.firebaseapp.com/zenaone-logo.jpg"
+    />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
 
-    <style media="screen">
-      body { background: #ECEFF1; color: rgba(0,0,0,0.87); font-family: Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 0; }
-      #message { background: white; max-width: 360px; margin: 100px auto 16px; padding: 32px 24px; border-radius: 3px; }
-      #message h2 { color: #ffa100; font-weight: bold; font-size: 16px; margin: 0 0 8px; }
-      #message h1 { font-size: 22px; font-weight: 300; color: rgba(0,0,0,0.6); margin: 0 0 16px;}
-      #message p { line-height: 140%; margin: 16px 0 24px; font-size: 14px; }
-      #message a { display: block; text-align: center; background: #039be5; text-transform: uppercase; text-decoration: none; color: white; padding: 16px; border-radius: 4px; }
-      #message, #message a { box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.24); }
-      #load { color: rgba(0,0,0,0.4); text-align: center; font-size: 13px; }
-      @media (max-width: 600px) {
-        body, #message { margin-top: 0; background: white; box-shadow: none; }
-        body { border-top: 16px solid #ffa100; }
+    <!-- Twitter / X card -->
+    <meta name="twitter:card" content="summary" />
+    <meta
+      name="twitter:title"
+      content="ZenaOne — Ethiopian News, In Amharic & English"
+    />
+    <meta
+      name="twitter:description"
+      content="Breaking coverage, personalized feed, offline bookmarks, and instant Amharic/English switching."
+    />
+    <meta
+      name="twitter:image"
+      content="https://newsapp-9d962.firebaseapp.com/zenaone-logo.jpg"
+    />
+
+    <meta name="theme-color" content="#250e5e" />
+    <link rel="icon" type="image/jpeg" href="/zenaone-logo.jpg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+
+    <style>
+      :root {
+        --bg: #f6f5f8;
+        --card: #ffffff;
+        --border: #eceaf2;
+        --primary: #250e5e;
+        --primary-hover: #1c0a48;
+        --accent: #e11d48;
+        --text: #111827;
+        --muted: #6b6875;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 36px 28px 30px;
+        text-align: center;
+        box-shadow: 0 12px 32px rgba(17, 24, 39, 0.06);
+      }
+
+      .logo {
+        width: 84px;
+        height: 84px;
+        border-radius: 20px;
+        object-fit: cover;
+        margin: 0 auto 18px;
+        display: block;
+        border: 1px solid var(--border);
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1.4px;
+        text-transform: uppercase;
+        color: var(--accent);
+        background: #fef2f2;
+        border: 1px solid #fecdd3;
+        border-radius: 999px;
+        padding: 4px 10px;
+        margin-bottom: 14px;
+      }
+
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      h1 {
+        font-size: 32px;
+        font-weight: 800;
+        letter-spacing: -0.8px;
+        color: var(--primary);
+        margin-bottom: 10px;
+      }
+
+      .tagline {
+        font-size: 15px;
+        line-height: 1.55;
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+
+      .features {
+        text-align: left;
+        background: var(--bg);
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-bottom: 24px;
+        display: grid;
+        gap: 10px;
+      }
+
+      .feature {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .check {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        background: #ede9fe;
+        color: var(--primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+
+      .cta {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        height: 54px;
+        border-radius: 14px;
+        background: var(--primary);
+        color: #ffffff;
+        text-decoration: none;
+        font-size: 15px;
+        font-weight: 700;
+        transition: background 0.15s ease, transform 0.12s ease;
+      }
+
+      .cta:hover {
+        background: var(--primary-hover);
+      }
+
+      .cta:active {
+        transform: scale(0.985);
+      }
+
+      .note {
+        margin-top: 14px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+
+      .footer {
+        margin-top: 22px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border);
+        font-size: 11.5px;
+        color: #9b98a5;
       }
     </style>
   </head>
   <body>
-    <div id="message">
-      <h2>Welcome</h2>
-      <h1>Firebase Hosting Setup Complete</h1>
-      <p>You're seeing this because you've successfully setup Firebase Hosting. Now it's time to go build something extraordinary!</p>
-      <a target="_blank" href="https://firebase.google.com/docs/hosting/">Open Hosting Documentation</a>
-    </div>
-    <p id="load">Firebase SDK Loading&hellip;</p>
+    <main class="card">
+      <img src="/zenaone-logo.jpg" alt="ZenaOne logo" class="logo" />
 
-    <script>
-      document.addEventListener('DOMContentLoaded', function() {
-        const loadEl = document.querySelector('#load');
-        // // 🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥
-        // // The Firebase SDK is initialized and available here!
-        //
-        // firebase.auth().onAuthStateChanged(user => { });
-        // firebase.database().ref('/path/to/ref').on('value', snapshot => { });
-        // firebase.firestore().doc('/foo/bar').get().then(() => { });
-        // firebase.functions().httpsCallable('yourFunction')().then(() => { });
-        // firebase.messaging().requestPermission().then(() => { });
-        // firebase.storage().ref('/path/to/ref').getDownloadURL().then(() => { });
-        // firebase.analytics(); // call to activate
-        // firebase.analytics().logEvent('tutorial_completed');
-        // firebase.performance(); // call to activate
-        //
-        // // 🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥
+      <div class="eyebrow">
+        <span class="dot"></span>
+        <span>Ethiopian News App</span>
+      </div>
 
-        try {
-          let app = firebase.app();
-          let features = [
-            'auth', 
-            'database', 
-            'firestore',
-            'functions',
-            'messaging', 
-            'storage', 
-            'analytics', 
-            'remoteConfig',
-            'performance',
-          ].filter(feature => typeof app[feature] === 'function');
-          loadEl.textContent = `Firebase SDK loaded with ${features.join(', ')}`;
-        } catch (e) {
-          console.error(e);
-          loadEl.textContent = 'Error loading the Firebase SDK, check the console.';
-        }
-      });
-    </script>
+      <h1>ZenaOne</h1>
+      <p class="tagline">
+        Breaking news, smart summaries, and instant Amharic &amp; English
+        switching — all in one fast, clean feed.
+      </p>
+
+      <div class="features">
+        <div class="feature">
+          <span class="check">&#10003;</span>
+          <span>Live breaking news alerts</span>
+        </div>
+        <div class="feature">
+          <span class="check">&#10003;</span>
+          <span>Read in Amharic or English with one tap</span>
+        </div>
+        <div class="feature">
+          <span class="check">&#10003;</span>
+          <span>Personalized feed &amp; offline bookmarks</span>
+        </div>
+      </div>
+
+      <!-- Update this href to your Play Store link or direct APK release URL anytime -->
+      <a
+        id="download-btn"
+        class="cta"
+        href="https://github.com/mickeyUI/NewsApp/releases/latest"
+      >
+        <svg
+          width="19"
+          height="19"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="7 10 12 15 17 10" />
+          <line x1="12" y1="15" x2="12" y2="3" />
+        </svg>
+        <span>Install ZenaOne for Android</span>
+      </a>
+
+      <p class="note">
+        Free APK download · Android 7.0 or newer. Tap the downloaded file and
+        allow installation from your browser if prompted.
+      </p>
+
+      <div class="footer">&copy; 2026 ZenaOne · newsapp-9d962.firebaseapp.com</div>
+    </main>
   </body>
 </html>
