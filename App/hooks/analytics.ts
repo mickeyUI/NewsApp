@@ -49,6 +49,21 @@ export const logArticleView = async (
   }
 };
 
+export const logShareEvent = async (
+  postId: string,
+  category?: string,
+): Promise<void> => {
+  try {
+    await logEvent(await analyticsInstance(), "share", {
+      content_type: category || "article",
+      item_id: postId,
+      method: "native_share",
+    });
+  } catch (error) {
+    console.warn("Analytics share event failed:", error);
+  }
+};
+
 export const logSearchEvent = async (searchTerm: string): Promise<void> => {
   try {
     await logEvent(await analyticsInstance(), "search", {

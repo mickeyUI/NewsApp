@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -15,7 +16,8 @@ import {
   ArrowLeft,
   Bookmark,
   ChevronLeft,
-  RotateCw,
+  ChevronRight,
+  Share2,
   Sparkles,
 } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -26,14 +28,17 @@ import {
   Manrope_700Bold,
 } from "@expo-google-fonts/manrope";
 import { db } from "../config/firebaseConfig";
-import { incrementUniqueReads } from "../hooks/fireStoreOperations";
+import {
+  incrementUniqueReads,
+  loadRelatedPosts,
+} from "../hooks/fireStoreOperations";
 import { isPostSaved, toggleSavedPost } from "../hooks/savedPosts";
 import {
   getPreferredLanguage,
   recordPostEngagement,
   setPreferredLanguage,
 } from "../hooks/userPersonalization";
-import { logArticleView } from "../hooks/analytics";
+import { logArticleView, logShareEvent } from "../hooks/analytics";
 import { RootStackParamList } from "../navigation/types";
 import { FadeInView, PostViewSkeleton } from "../components/SkeletonLoader";
 
@@ -72,6 +77,31 @@ const readingTime = (text: string) => {
   return Math.max(1, Math.ceil(words / 220));
 };
 
+const formatRelative = (dateString?: string) => {
+  if (!dateString) return "";
+  const ts = new Date(dateString).getTime();
+  if (Number.isNaN(ts)) return "";
+  const mins = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+  }).format(new Date(ts));
+};
+
+const truncateExcerpt = (text: string, maxLen = 240) => {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return `${(lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+};
+
 export default function PostView() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, "PostView">>();
@@ -88,10 +118,16 @@ export default function PostView() {
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
+  const [relatedSameCategory, setRelatedSameCategory] = useState(false);
   const bookmarkScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let alive = true;
+    setLoading(true);
+    setError(null);
+    setRelatedPosts([]);
+    setRelatedSameCategory(false);
 
     const loadPost = async () => {
       try {
@@ -126,6 +162,17 @@ export default function PostView() {
         setSaved(alreadySaved);
         void recordPostEngagement(fullPost, 1);
         void logArticleView(postId, data.category);
+
+        // Fetch related stories non-blocking after the main article renders
+        void loadRelatedPosts(fullPost, 3)
+          .then(({ posts, sameCategoryOnly }) => {
+            if (!alive) return;
+            setRelatedPosts(posts);
+            setRelatedSameCategory(sameCategoryOnly);
+          })
+          .catch(() => {
+            // Keep reader clean if offline or unavailable
+          });
       } catch (err) {
         console.error("Failed to load post:", err);
         if (alive) setError("Couldn't load this article.");
@@ -162,6 +209,31 @@ export default function PostView() {
       setContent(englishText);
       setLang("en");
       void setPreferredLanguage("en");
+    }
+  };
+
+  const handleShare = async () => {
+    if (!post) return;
+
+    const headline = (post.summarizedText || "").trim();
+    const excerpt = truncateExcerpt(content, 240);
+    const parts: string[] = [];
+    if (headline) parts.push(headline);
+    if (excerpt && excerpt !== headline) parts.push(excerpt);
+    parts.push(`— ${source} via ZenaOne`);
+
+    try {
+      const result = await Share.share({
+        title: headline || source,
+        message: parts.join("\n\n"),
+      });
+
+      if (result.action === Share.sharedAction) {
+        void logShareEvent(postId, post.category);
+        void recordPostEngagement(post, 2);
+      }
+    } catch (err) {
+      console.warn("Failed to share article:", err);
     }
   };
 
@@ -307,6 +379,60 @@ export default function PostView() {
         ) : null}
 
         <Text style={styles.body}>{content}</Text>
+
+        {relatedPosts.length > 0 ? (
+          <View style={styles.relatedSection}>
+            <View style={styles.relatedDivider} />
+            <Text style={styles.relatedHeading}>
+              {relatedSameCategory && post.category
+                ? `More in ${post.category}`
+                : "More news"}
+            </Text>
+
+            {relatedPosts.map((item, index) => {
+              const itemSource =
+                item.channelSource && item.channelSource !== "unknown"
+                  ? item.channelSource
+                  : item.channelUsername || "News";
+              const itemTime = formatRelative(item.postedAt ?? item.scrapedAt);
+              const itemHeadline = item.summarizedText || item.originalText || "";
+
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() =>
+                    navigation.push("PostView", { postId: item.id })
+                  }
+                  style={({ pressed }) => [
+                    styles.relatedRow,
+                    index > 0 && styles.relatedRowBorder,
+                    pressed && styles.relatedRowPressed,
+                  ]}
+                >
+                  <View style={styles.relatedBody}>
+                    <Text style={styles.relatedMeta} numberOfLines={1}>
+                      {itemSource}
+                      {itemTime ? ` · ${itemTime}` : ""}
+                    </Text>
+                    <Text style={styles.relatedTitle} numberOfLines={2}>
+                      {itemHeadline}
+                    </Text>
+                  </View>
+
+                  {item.headerImage ? (
+                    <Image
+                      source={{ uri: item.headerImage }}
+                      resizeMode="cover"
+                      style={styles.relatedThumb}
+                    />
+                  ) : (
+                    <ChevronRight color="#9ca3af" size={16} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         </FadeInView>
       </ScrollView>
 
@@ -331,12 +457,14 @@ export default function PostView() {
         </Pressable>
 
         <Pressable
-          onPress={toggleLanguage}
-          disabled={!canToggle}
-          style={[styles.footerBtn, !canToggle && styles.footerBtnDisabled]}
-          accessibilityLabel="Switch article language"
+          onPress={handleShare}
+          style={({ pressed }) => [
+            styles.footerBtn,
+            pressed && styles.footerBtnPressed,
+          ]}
+          accessibilityLabel="Share article"
         >
-          <RotateCw color="#111827" size={18} strokeWidth={2.2} />
+          <Share2 color="#111827" size={18} strokeWidth={2.2} />
         </Pressable>
       </View>
     </SafeAreaView>
@@ -489,6 +617,54 @@ const styles = StyleSheet.create({
     color: "#1f2937",
   },
 
+  relatedSection: {
+    marginTop: 28,
+  },
+  relatedDivider: {
+    height: 1,
+    backgroundColor: "#eceaf2",
+    marginBottom: 18,
+  },
+  relatedHeading: {
+    fontFamily: "Manrope_700Bold",
+    fontSize: 16,
+    color: "#111827",
+    marginBottom: 6,
+  },
+  relatedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+  },
+  relatedRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: "#f0eef5",
+  },
+  relatedRowPressed: {
+    opacity: 0.72,
+  },
+  relatedBody: {
+    flex: 1,
+    gap: 4,
+  },
+  relatedMeta: {
+    fontSize: 11,
+    color: "#8a8794",
+  },
+  relatedTitle: {
+    fontFamily: "Manrope_700Bold",
+    fontSize: 14,
+    lineHeight: 20,
+    color: "#111827",
+  },
+  relatedThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    backgroundColor: "#f3f2f7",
+  },
+
   footer: {
     flexDirection: "row",
     alignItems: "center",
@@ -510,8 +686,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#e5e5ea",
   },
-  footerBtnDisabled: {
-    opacity: 0.4,
+  footerBtnPressed: {
+    backgroundColor: "#f6f5f8",
   },
   summaryBtn: {
     flex: 1,

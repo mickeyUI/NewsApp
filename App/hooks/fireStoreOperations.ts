@@ -594,6 +594,79 @@ export const loadLatestPosts = async (
   }));
 };
 
+const extractHeadlineKeywords = (value: unknown): Set<string> => {
+  const normalized = normalizeText(value);
+  return new Set(
+    normalized
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length >= 4),
+  );
+};
+
+export const loadRelatedPosts = async (
+  currentPost: any,
+  maxItems = 3,
+): Promise<{ posts: any[]; sameCategoryOnly: boolean }> => {
+  if (!currentPost?.id) {
+    return { posts: [], sameCategoryOnly: false };
+  }
+
+  let candidates: any[];
+  if (searchCorpus && searchCorpus.length > 0) {
+    candidates = searchCorpus;
+  } else {
+    const q = query(
+      collection(db, "posts"),
+      where("published", "==", true),
+      orderBy("postedAt", "desc"),
+      limit(50),
+    );
+    const querySnapshot = await readQuery(
+      q,
+      "Timed out loading related stories.",
+    );
+    candidates = querySnapshot.docs.map((snapshotDoc: any) => ({
+      id: snapshotDoc.id,
+      ...snapshotDoc.data(),
+    }));
+  }
+
+  const targetCategory = normalizeKey(currentPost.category);
+  const targetKeywords = extractHeadlineKeywords(currentPost.summarizedText);
+
+  const ranked = candidates
+    .filter((post) => post?.id && post.id !== currentPost.id)
+    .map((post) => {
+      const sameCategory =
+        Boolean(targetCategory) &&
+        normalizeKey(post.category) === targetCategory;
+      const candidateKeywords = extractHeadlineKeywords(post.summarizedText);
+      let overlap = 0;
+      for (const word of targetKeywords) {
+        if (candidateKeywords.has(word)) overlap += 1;
+      }
+      const score = (sameCategory ? 10 : 0) + Math.min(overlap, 5) * 2;
+      return { post, sameCategory, score };
+    })
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(b.post.postedAt ?? b.post.scrapedAt ?? "").localeCompare(
+        String(a.post.postedAt ?? a.post.scrapedAt ?? ""),
+      );
+    });
+
+  const selected = ranked.slice(0, maxItems);
+  const sameCategoryOnly =
+    Boolean(targetCategory) &&
+    selected.length > 0 &&
+    selected.every((entry) => entry.sameCategory);
+
+  return {
+    posts: selected.map((entry) => entry.post),
+    sameCategoryOnly,
+  };
+};
+
 // Amharic homophone normalization so interchangeable Fidel characters match
 const AMHARIC_HOMOPHONE_GROUPS: string[][] = [
   ["ሀ", "ሐ", "ኀ", "ሃ", "ሓ", "ኃ", "ኻ"],
