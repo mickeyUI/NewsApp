@@ -298,7 +298,7 @@ const Profile = () => {
   const handleShareApp = async () => {
     try {
       await Share.share({
-        message: `Stay updated with Ethiopian & world news on ZenaOne: ${SHARE_URL}`,
+        message: `Stay updated with Ethiopian & world news- ${SHARE_URL}`,
         url: SHARE_URL,
         title: "ZenaOne",
       });

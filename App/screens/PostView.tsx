@@ -104,7 +104,8 @@ const truncateExcerpt = (text: string, maxLen = 240) => {
 };
 
 export default function PostView() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, "PostView">>();
   const { postId } = route.params;
   const { theme } = useTheme();
@@ -222,10 +223,7 @@ export default function PostView() {
     const parts: string[] = [];
     if (headline) parts.push(headline);
     if (excerpt && excerpt !== headline) parts.push(excerpt);
-    parts.push(`— ${source}`);
-    parts.push(
-      "Read more on ZenaOne · Install app:\nhttps://newsapp-9d962.firebaseapp.com",
-    );
+    parts.push("**Install app**- https://newsapp-9d962.firebaseapp.com");
 
     try {
       const result = await Share.share({
@@ -290,7 +288,9 @@ export default function PostView() {
 
   if (error || !post) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: theme.background }]}>
+      <SafeAreaView
+        style={[styles.safe, { backgroundColor: theme.background }]}
+      >
         <View
           style={[
             styles.header,
@@ -402,111 +402,121 @@ export default function PostView() {
         showsVerticalScrollIndicator={false}
       >
         <FadeInView duration={260} offsetY={8}>
-        <View style={styles.kickerRow}>
-          <Text style={[styles.kicker, { color: theme.kicker }]}>{kicker}</Text>
-          <Text style={[styles.readTime, { color: theme.textMuted }]}>
-            {minutes} min read
-          </Text>
-        </View>
-
-        <Text style={[styles.headline, { color: theme.text }]}>
-          {post.summarizedText}
-        </Text>
-
-        <View style={styles.bylineRow}>
-          <Text
-            style={[styles.byline, { color: theme.text }]}
-            numberOfLines={1}
-          >
-            {byline}
-          </Text>
-          <Text style={[styles.datetime, { color: theme.textMuted }]}>
-            {formatDateTime(post.postedAt ?? post.scrapedAt)}
-          </Text>
-        </View>
-
-        <View style={[styles.divider, { backgroundColor: theme.border }]} />
-
-        {post.headerImage ? (
-          <Image
-            source={{ uri: post.headerImage }}
-            resizeMode="cover"
-            style={[styles.image, { backgroundColor: theme.thumbnailBg }]}
-          />
-        ) : null}
-
-        <Text style={[styles.body, { color: theme.textBody }]}>{content}</Text>
-
-        {relatedPosts.length > 0 ? (
-          <View style={styles.relatedSection}>
-            <View
-              style={[
-                styles.relatedDivider,
-                { backgroundColor: theme.borderSubtle },
-              ]}
-            />
-            <Text style={[styles.relatedHeading, { color: theme.text }]}>
-              {relatedSameCategory && post.category
-                ? `More in ${post.category}`
-                : "More news"}
+          <View style={styles.kickerRow}>
+            <Text style={[styles.kicker, { color: theme.kicker }]}>
+              {kicker}
             </Text>
-
-            {relatedPosts.map((item, index) => {
-              const itemSource =
-                item.channelSource && item.channelSource !== "unknown"
-                  ? item.channelSource
-                  : item.channelUsername || "News";
-              const itemTime = formatRelative(item.postedAt ?? item.scrapedAt);
-              const itemHeadline = item.summarizedText || item.originalText || "";
-
-              return (
-                <Pressable
-                  key={item.id}
-                  onPress={() =>
-                    navigation.push("PostView", { postId: item.id })
-                  }
-                  style={({ pressed }) => [
-                    styles.relatedRow,
-                    index > 0 && [
-                      styles.relatedRowBorder,
-                      { borderTopColor: theme.divider },
-                    ],
-                    pressed && styles.relatedRowPressed,
-                  ]}
-                >
-                  <View style={styles.relatedBody}>
-                    <Text
-                      style={[styles.relatedMeta, { color: theme.textSubtle }]}
-                      numberOfLines={1}
-                    >
-                      {itemSource}
-                      {itemTime ? ` · ${itemTime}` : ""}
-                    </Text>
-                    <Text
-                      style={[styles.relatedTitle, { color: theme.text }]}
-                      numberOfLines={2}
-                    >
-                      {itemHeadline}
-                    </Text>
-                  </View>
-
-                  {item.headerImage ? (
-                    <Image
-                      source={{ uri: item.headerImage }}
-                      resizeMode="cover"
-                      style={[
-                        styles.relatedThumb,
-                        { backgroundColor: theme.thumbnailBg },
-                      ]}
-                    />
-                  ) : (
-                    <ChevronRight color={theme.iconMuted} size={16} />
-                  )}
-                </Pressable>
-              );
-            })}
+            <Text style={[styles.readTime, { color: theme.textMuted }]}>
+              {minutes} min read
+            </Text>
           </View>
-        ) : null}
+
+          <Text style={[styles.headline, { color: theme.text }]}>
+            {post.summarizedText}
+          </Text>
+
+          <View style={styles.bylineRow}>
+            <Text
+              style={[styles.byline, { color: theme.text }]}
+              numberOfLines={1}
+            >
+              {byline}
+            </Text>
+            <Text style={[styles.datetime, { color: theme.textMuted }]}>
+              {formatDateTime(post.postedAt ?? post.scrapedAt)}
+            </Text>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+          {post.headerImage ? (
+            <Image
+              source={{ uri: post.headerImage }}
+              resizeMode="cover"
+              style={[styles.image, { backgroundColor: theme.thumbnailBg }]}
+            />
+          ) : null}
+
+          <Text style={[styles.body, { color: theme.textBody }]}>
+            {content}
+          </Text>
+
+          {relatedPosts.length > 0 ? (
+            <View style={styles.relatedSection}>
+              <View
+                style={[
+                  styles.relatedDivider,
+                  { backgroundColor: theme.borderSubtle },
+                ]}
+              />
+              <Text style={[styles.relatedHeading, { color: theme.text }]}>
+                {relatedSameCategory && post.category
+                  ? `More in ${post.category}`
+                  : "More news"}
+              </Text>
+
+              {relatedPosts.map((item, index) => {
+                const itemSource =
+                  item.channelSource && item.channelSource !== "unknown"
+                    ? item.channelSource
+                    : item.channelUsername || "News";
+                const itemTime = formatRelative(
+                  item.postedAt ?? item.scrapedAt,
+                );
+                const itemHeadline =
+                  item.summarizedText || item.originalText || "";
+
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() =>
+                      navigation.push("PostView", { postId: item.id })
+                    }
+                    style={({ pressed }) => [
+                      styles.relatedRow,
+                      index > 0 && [
+                        styles.relatedRowBorder,
+                        { borderTopColor: theme.divider },
+                      ],
+                      pressed && styles.relatedRowPressed,
+                    ]}
+                  >
+                    <View style={styles.relatedBody}>
+                      <Text
+                        style={[
+                          styles.relatedMeta,
+                          { color: theme.textSubtle },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {itemSource}
+                        {itemTime ? ` · ${itemTime}` : ""}
+                      </Text>
+                      <Text
+                        style={[styles.relatedTitle, { color: theme.text }]}
+                        numberOfLines={2}
+                      >
+                        {itemHeadline}
+                      </Text>
+                    </View>
+
+                    {item.headerImage ? (
+                      <Image
+                        source={{ uri: item.headerImage }}
+                        resizeMode="cover"
+                        style={[
+                          styles.relatedThumb,
+                          { backgroundColor: theme.thumbnailBg },
+                        ]}
+                      />
+                    ) : (
+                      <ChevronRight color={theme.iconMuted} size={16} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
         </FadeInView>
       </ScrollView>
 
