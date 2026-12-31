@@ -46,6 +46,7 @@ const TabGroup = createBottomTabNavigator({
     tabBarActiveSize: 20,
     tabBarInactiveSize: 10,
     tabBarShowLabel: true,
+    tabBarHideOnKeyboard: true,
   },
   screens: {
     Home: {
