@@ -85,7 +85,7 @@ const isAndroid13Plus =
 
 const Profile = () => {
   const navigation = useNavigation<any>();
-  const { unreadCount, refreshUnreadCount } = getContext();
+  const { refreshUnreadCount } = getContext();
   const { isDark, theme, setDarkMode } = useTheme();
 
   const [email, setEmail] = useState("");
@@ -583,39 +583,6 @@ const Profile = () => {
 
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={() => navigation.navigate("Notifications")}
-            style={[
-              styles.row,
-              styles.rowBorder,
-              { borderBottomColor: theme.divider },
-            ]}
-          >
-            <View style={styles.rowLeft}>
-              <View
-                style={[styles.iconWrap, { backgroundColor: theme.accentSoft }]}
-              >
-                <Bell color={theme.accentText} size={18} />
-              </View>
-              <Text style={[styles.rowLabel, { color: theme.text }]}>
-                Notifications
-              </Text>
-            </View>
-            <View style={styles.rowRight}>
-              {unreadCount > 0 && (
-                <View
-                  style={[styles.unreadBadge, { backgroundColor: theme.accent }]}
-                >
-                  <Text style={styles.unreadBadgeText}>
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </Text>
-                </View>
-              )}
-              <ChevronRight color={theme.textMuted} size={18} />
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
             onPress={() => void requestNotificationPermission()}
             style={styles.row}
           >
@@ -1006,19 +973,6 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginLeft: 48,
     fontSize: 12,
-  },
-  unreadBadge: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  unreadBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 11,
-    fontWeight: "700",
   },
   statusBadge: {
     paddingHorizontal: 8,
