@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>ZenaOne — Ethiopian News, In Amharic &amp; English</title>
+    <title>ZenaOne Ethiopian News, In Amharic &amp; English</title>
     <meta
       name="description"
       content="Every major Ethiopian story in one friendly, fast Android app. Switch between Amharic and English in one tap, get breaking alerts, and read saved stories offline."
@@ -86,9 +86,11 @@
         --radius-md: 16px;
         --radius-pill: 999px;
         --shadow-sm: 0 4px 14px rgba(2, 132, 199, 0.08);
-        --shadow-md: 0 14px 36px -12px rgba(2, 132, 199, 0.18),
+        --shadow-md:
+          0 14px 36px -12px rgba(2, 132, 199, 0.18),
           0 4px 10px rgba(22, 163, 74, 0.08);
-        --shadow-lg: 0 28px 64px -18px rgba(2, 132, 199, 0.22),
+        --shadow-lg:
+          0 28px 64px -18px rgba(2, 132, 199, 0.22),
           0 8px 24px -6px rgba(22, 163, 74, 0.14);
       }
 
@@ -112,8 +114,14 @@
 
       body {
         position: relative;
-        font-family: "Manrope", "Noto Sans Ethiopic", -apple-system,
-          BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-family:
+          "Manrope",
+          "Noto Sans Ethiopic",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
         background: linear-gradient(
           165deg,
           #e0f2fe 0%,
@@ -315,7 +323,9 @@
         text-decoration: none;
         padding: 8px 14px;
         border-radius: var(--radius-pill);
-        transition: color 0.16s ease, background-color 0.16s ease;
+        transition:
+          color 0.16s ease,
+          background-color 0.16s ease;
       }
 
       .nav-link:hover {
@@ -349,7 +359,9 @@
         padding: 6px 12px;
         border-radius: var(--radius-pill);
         cursor: pointer;
-        transition: background-color 0.16s ease, color 0.16s ease,
+        transition:
+          background-color 0.16s ease,
+          color 0.16s ease,
           box-shadow 0.16s ease;
       }
 
@@ -402,10 +414,11 @@
       }
 
       .hero-copy {
-        max-width: 720px;
+        max-width: 860px;
         display: flex;
         flex-direction: column;
         align-items: center;
+        text-align: center;
       }
 
       h1 {
@@ -453,7 +466,9 @@
         font-size: 15.5px;
         font-weight: 800;
         box-shadow: 0 12px 26px -6px rgba(2, 132, 199, 0.42);
-        transition: filter 0.16s ease, box-shadow 0.16s ease;
+        transition:
+          filter 0.16s ease,
+          box-shadow 0.16s ease;
       }
 
       .btn-inner {
@@ -496,7 +511,9 @@
         font-size: 15px;
         font-weight: 700;
         box-shadow: var(--shadow-sm);
-        transition: border-color 0.16s ease, background-color 0.16s ease;
+        transition:
+          border-color 0.16s ease,
+          background-color 0.16s ease;
       }
 
       .btn-secondary:hover {
@@ -698,7 +715,9 @@
         border: 1px solid var(--border);
         border-radius: var(--radius-lg);
         box-shadow: var(--shadow-sm);
-        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        transition:
+          border-color 0.2s ease,
+          box-shadow 0.2s ease;
       }
 
       .tile-inner {
@@ -1148,16 +1167,11 @@
         <!-- Hero Product Showcase -->
         <section class="hero" aria-labelledby="hero-title">
           <div class="hero-copy">
-            <h1 id="hero-title" data-i18n="hero_title">
-              All your Ethiopian news, in one friendly app.
+            <h1 id="hero-title" data-i18n-html="hero_title">
+              All you need to be <span style="color: #49060c">Informed</span>
+              <br />
+              In your <span style="color: #880f0f">Hands</span>
             </h1>
-
-            <p class="lead" data-i18n-html="hero_lead">
-              Skip jumping between noisy channels. ZenaOne brings daily stories
-              and breaking alerts into <strong>one clean Android feed</strong> —
-              read in Amharic or English with a single tap, and save favorites
-              for later.
-            </p>
 
             <!-- Update this href to your Play Store link or direct APK release URL anytime -->
             <div class="hero-actions">
@@ -1194,11 +1208,6 @@
                 Explore features
               </a>
             </div>
-
-            <p class="hero-meta" data-i18n="hero_meta">
-              Free APK download · Android 7.0+ · Hosted on GitHub Releases for
-              fast, reliable downloads.
-            </p>
           </div>
 
           <div class="stage">
@@ -1217,7 +1226,9 @@
               <figcaption class="showcase-bar">
                 <span class="live-pill">
                   <span class="pulse-dot" aria-hidden="true"></span>
-                  <span data-i18n="badge_live">Breaking alerts &amp; live feed</span>
+                  <span data-i18n="badge_live"
+                    >Breaking alerts &amp; live feed</span
+                  >
                 </span>
                 <span data-i18n="stage_caption"
                   >Splash · Home feed · Notifications</span
@@ -1548,17 +1559,14 @@
       (function () {
         const COPY = {
           en: {
-            page_title: "ZenaOne — Ethiopian News, In Amharic & English",
+            page_title: "ZenaOne Ethiopian News, In Amharic & English",
             nav_features: "Features",
             nav_install: "How to install",
             nav_cta: "Get APK",
-            hero_title: "All your Ethiopian news, in one friendly app.",
-            hero_lead:
-              "Skip jumping between noisy channels. ZenaOne brings daily stories and breaking alerts into <strong>one clean Android feed</strong> — read in Amharic or English with a single tap, and save favorites for later.",
+            hero_title:
+              'All you need to be <span style="color: #49060c">Informed</span> <br />In your <span style="color: #880f0f">Hands</span>',
             hero_cta: "Download Free for Android",
             hero_secondary: "Explore features",
-            hero_meta:
-              "Free APK download · Android 7.0+ · Hosted on GitHub Releases for fast, reliable downloads.",
             badge_live: "Breaking alerts & live feed",
             stage_caption: "Splash · Home feed · Notifications",
             trust_1_title: "Free to use",
@@ -1607,13 +1615,10 @@
             nav_features: "ባህሪያት",
             nav_install: "እንዴት ይጫናል",
             nav_cta: "APK ያውርዱ",
-            hero_title: "ሁሉም የኢትዮጵያ ዜናዎች፣ በአንድ ቀላል መተግበሪያ።",
-            hero_lead:
-              "በበርካታ ቻናሎች መካከል መዘዋወር ይቅር። ZenaOne የዕለት ተዕለት ዘገባዎችን እና ሰበር ዜናዎችን <strong>በአንድ ንጹህ የአንድሮይድ መተግበሪያ</strong> ያቀርባል — በአንድ ንካ በአማርኛ ወይም በእንግሊዝኛ ያንብቡ፣ የሚፈልጉትንም አስቀምጠው በኋላ ያንብቡ።",
+            hero_title:
+              '<span style="color: #49060c">መረጃ</span> ለማግኘት የሚያስፈልግዎ ሁሉ<br />በ<span style="color: #880f0f">እጅዎ</span> ላይ',
             hero_cta: "ለአንድሮይድ በነጻ ያውርዱ",
             hero_secondary: "ባህሪያትን ይመልከቱ",
-            hero_meta:
-              "ነጻ APK ማውረጃ · Android 7.0+ · ፈጣንና አስተማማኝ እንዲሆን በGitHub Releases ላይ ይገኛል።",
             badge_live: "ሰበር ማንቂያዎችና ቀጥታ ዜና",
             stage_caption: "መግቢያ · ዋና ገጽ · ማሳወቂያዎች",
             trust_1_title: "በነጻ ይጠቀሙ",
@@ -1645,8 +1650,7 @@
             s1_body:
               "አዲሱን የአንድሮይድ ስሪት ከGitHub Releases ለማውረድ በዚህ ገጽ ላይ ያለውን ማውረጃ ቁልፍ ይንኩ።",
             s2_title: "ከፍተው ይጫኑ",
-            s2_body:
-              "የወረደውን ፋይል በስልክዎ ላይ ይንኩ። ከተጠየቁ ከአሳሽዎ መጫንን አንድ ጊዜ ይፍቀዱ።",
+            s2_body: "የወረደውን ፋይል በስልክዎ ላይ ይንኩ። ከተጠየቁ ከአሳሽዎ መጫንን አንድ ጊዜ ይፍቀዱ።",
             s3_title: "ርዕሶችን መርጠው ይጀምሩ",
             s3_body:
               "የሚወዷቸውን የዜና ርዕሶች ይምረጡ፣ ሰበር ማንቂያዎችን ያብሩ፣ በፈለጉት ጊዜም ቋንቋ ይቀይሩ።",
@@ -1679,7 +1683,7 @@
           buttons.forEach((btn) => {
             btn.setAttribute(
               "aria-pressed",
-              btn.getAttribute("data-lang") === code ? "true" : "false"
+              btn.getAttribute("data-lang") === code ? "true" : "false",
             );
           });
 
