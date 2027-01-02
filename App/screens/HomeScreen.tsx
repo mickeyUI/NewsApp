@@ -4,8 +4,10 @@ import {
   Text,
   FlatList,
   ActivityIndicator,
+  AppState,
   Pressable,
   StyleSheet,
+  ViewToken,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNavigation } from "@react-navigation/native";
@@ -15,6 +17,7 @@ import {
   loadBreakingNews,
   incrementViewsForPosts,
 } from "../hooks/fireStoreOperations";
+import { recordImpressionSkip } from "../hooks/userPersonalization";
 import { loadHomeFeedCache, saveHomeFeedCache } from "../hooks/feedCache";
 import { getContext } from "../hooks/context";
 import { useTheme } from "../hooks/themeContext";
@@ -48,14 +51,82 @@ export default function HomeScreen() {
   const isMountedRef = useRef(true);
   const fetchRequestIdRef = useRef(0);
   const breakingNewsRef = useRef<any[]>([]);
+  const impressedPostsRef = useRef<Map<string, any>>(new Map());
+  const pendingViewPostsRef = useRef<Map<string, any>>(new Map());
+  const tappedIdsRef = useRef<Set<string>>(new Set());
+  const recordedSkipIdsRef = useRef<Set<string>>(new Set());
+  const viewFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const navigation = useNavigation<any>();
+
+  const flushPendingViews = useCallback(() => {
+    if (viewFlushTimerRef.current) {
+      clearTimeout(viewFlushTimerRef.current);
+      viewFlushTimerRef.current = null;
+    }
+    if (pendingViewPostsRef.current.size === 0) return;
+    const batch = Array.from(pendingViewPostsRef.current.values());
+    pendingViewPostsRef.current.clear();
+    void incrementViewsForPosts(batch);
+  }, []);
+
+  const flushSkippedImpressions = useCallback(() => {
+    let skippedThisFlush = 0;
+    const maxSkipsPerFlush = 12;
+    for (const [id, post] of impressedPostsRef.current.entries()) {
+      if (tappedIdsRef.current.has(id) || recordedSkipIdsRef.current.has(id)) {
+        continue;
+      }
+      recordedSkipIdsRef.current.add(id);
+      void recordImpressionSkip(post);
+      skippedThisFlush += 1;
+      if (skippedThisFlush >= maxSkipsPerFlush) break;
+    }
+  }, []);
+
+  const viewabilityConfigRef = useRef({
+    itemVisiblePercentThreshold: 60,
+    minimumViewTime: 1000,
+  });
+
+  const onViewableItemsChangedRef = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      let addedView = false;
+      for (const token of viewableItems) {
+        const item = token.item;
+        if (!token.isViewable || !item?.id) continue;
+        if (!impressedPostsRef.current.has(item.id)) {
+          impressedPostsRef.current.set(item.id, item);
+          pendingViewPostsRef.current.set(item.id, item);
+          addedView = true;
+        }
+      }
+      if (addedView && !viewFlushTimerRef.current) {
+        viewFlushTimerRef.current = setTimeout(() => {
+          viewFlushTimerRef.current = null;
+          if (pendingViewPostsRef.current.size === 0) return;
+          const batch = Array.from(pendingViewPostsRef.current.values());
+          pendingViewPostsRef.current.clear();
+          void incrementViewsForPosts(batch);
+        }, 1500);
+      }
+    },
+  );
 
   useEffect(() => {
     isMountedRef.current = true;
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        flushPendingViews();
+        flushSkippedImpressions();
+      }
+    });
     return () => {
       isMountedRef.current = false;
+      appStateSub.remove();
+      flushPendingViews();
+      flushSkippedImpressions();
     };
-  }, []);
+  }, [flushPendingViews, flushSkippedImpressions]);
   const { theme } = useTheme();
 
   const { pendingPostId, setPendingPostId, unreadCount } = getContext();
@@ -114,9 +185,6 @@ export default function HomeScreen() {
           queue: rest,
           breakingNews: nextBreaking,
         });
-
-        // don't let storage bookkeeping hold the screen hostage
-        void incrementViewsForPosts(firstFive);
       } catch (error: any) {
         if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) {
           return;
@@ -216,9 +284,6 @@ export default function HomeScreen() {
       // Remove them from the queue
       setQueue(currentQueue.slice(nextPosts.length));
       setLoadMoreError(false);
-
-      // Mark these posts as viewed (bookkeeping must not block the feed)
-      void incrementViewsForPosts(nextPosts);
     } catch (err: any) {
       // Offline / unreachable Firestore: stop retrying automatically, the user
       // can tap the footer to try again. This used to spam one timeout per
@@ -239,6 +304,8 @@ export default function HomeScreen() {
     setRefreshing(true);
 
     try {
+      flushPendingViews();
+      flushSkippedImpressions();
       const currentIds = new Set(products.map((post) => post.id));
 
       const [unseenPosts, breaking] = await Promise.all([
@@ -290,8 +357,6 @@ export default function HomeScreen() {
         queue: rest,
         breakingNews: nextBreaking,
       });
-
-      void incrementViewsForPosts(firstFive);
     } catch (err: any) {
       if (!isMountedRef.current || requestId !== fetchRequestIdRef.current) {
         return;
@@ -368,7 +433,10 @@ export default function HomeScreen() {
     ({ item }: { item: any }) => (
       <PostCard
         post={item}
-        onPress={() => navigation.navigate("PostView", { postId: item.id })}
+        onPress={() => {
+          tappedIdsRef.current.add(item.id);
+          navigation.navigate("PostView", { postId: item.id });
+        }}
       />
     ),
     [navigation],
@@ -462,6 +530,8 @@ export default function HomeScreen() {
           </View>
         }
         keyExtractor={(item) => item.id}
+        viewabilityConfig={viewabilityConfigRef.current}
+        onViewableItemsChanged={onViewableItemsChangedRef.current}
         refreshing={refreshing}
         onRefresh={handleRefresh}
         onEndReached={() => loadMore()}

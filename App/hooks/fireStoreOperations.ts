@@ -15,7 +15,12 @@ import {
   getDoc,
 } from "@react-native-firebase/firestore";
 import { auth, db } from "../config/firebaseConfig";
-import { AffinityMap, getAffinitySnapshot } from "./userPersonalization";
+import {
+  AffinityMap,
+  getAffinitySnapshot,
+  normalizeSlug,
+  scoreAffinityBucket,
+} from "./userPersonalization";
 
 // Firestore reads normally settle quickly, but when the device is offline or a
 // query can't be served the promise can stay pending for a long time. Every
@@ -225,9 +230,35 @@ export const refreshPreferredCategories = async () => {
 const BREAKING_WINDOW_MS = 24 * 60 * 60 * 1000;
 const BREAKING_SCORE_BOOST = 0.15;
 const SOURCE_REPEAT_PENALTY = 0.08;
+const CLUSTER_REPEAT_PENALTY = 0.35;
 
 const normalizeKey = (value: unknown) =>
   typeof value === "string" ? value.trim().toLowerCase() : "";
+
+const averageBucketScore = (
+  bucket: AffinityMap["topics"] | undefined,
+  rawList: unknown,
+  smoothingK: number,
+  now: number,
+): number => {
+  if (!Array.isArray(rawList) || rawList.length === 0 || !bucket) return 0;
+  let sum = 0;
+  let count = 0;
+  let strongest = 0;
+  for (const raw of rawList) {
+    const slug = normalizeSlug(raw);
+    if (!slug) continue;
+    const score = scoreAffinityBucket(bucket, slug, smoothingK, now);
+    sum += score;
+    count += 1;
+    if (Math.abs(score) > Math.abs(strongest)) {
+      strongest = score;
+    }
+  }
+  if (count === 0) return 0;
+  // Blend strongest match with average so one strong topic/entity still shines
+  return strongest * 0.65 + (sum / count) * 0.35;
+};
 
 const isWithinBreakingWindow = (post: any, now = Date.now()) => {
   if (!post?.isBreaking) return false;
@@ -240,26 +271,47 @@ const computeScore = (
   post: any,
   preferredSet: Set<string>,
   affinity: AffinityMap,
-  maxCategoryAffinity: number,
-  maxSourceAffinity: number,
+  now = Date.now(),
 ) => {
-  const now = Date.now();
   const postCategory = normalizeKey(post.category);
   const categoryScore = postCategory && preferredSet.has(postCategory) ? 1 : 0;
 
-  // Implicit affinity from past reads & bookmarks (0..1)
-  const rawCatAffinity = postCategory ? (affinity.categories[postCategory] ?? 0) : 0;
-  const categoryAffinityScore =
-    maxCategoryAffinity > 0 ? rawCatAffinity / maxCategoryAffinity : 0;
+  // Time-decayed, confidence-smoothed implicit affinity (-1..1)
+  const categoryAffinityScore = postCategory
+    ? scoreAffinityBucket(affinity.categories, postCategory, 3, now)
+    : 0;
 
   const sourceKey = normalizeKey(
     post.channelSource && post.channelSource !== "unknown"
       ? post.channelSource
       : post.channelUsername,
   );
-  const rawSrcAffinity = sourceKey ? (affinity.sources[sourceKey] ?? 0) : 0;
-  const sourceAffinityScore =
-    maxSourceAffinity > 0 ? rawSrcAffinity / maxSourceAffinity : 0;
+  const sourceAffinityScore = sourceKey
+    ? scoreAffinityBucket(affinity.sources, sourceKey, 2.5, now)
+    : 0;
+
+  const topicAffinityScore = averageBucketScore(
+    affinity.topics,
+    post.topics,
+    2.5,
+    now,
+  );
+  const entityAffinityScore = averageBucketScore(
+    affinity.entities,
+    post.entities,
+    2.5,
+    now,
+  );
+
+  const scopeKey = normalizeSlug(post.scope);
+  const scopeAffinityScore = scopeKey
+    ? scoreAffinityBucket(affinity.scopes, scopeKey, 3, now)
+    : 0;
+
+  const typeKey = normalizeSlug(post.contentType);
+  const contentTypeAffinityScore = typeKey
+    ? scoreAffinityBucket(affinity.contentTypes, typeKey, 3, now)
+    : 0;
 
   // 2. Importance (1-3), clamped 0..1
   const importance = Number(post.importance ?? 1);
@@ -286,13 +338,17 @@ const computeScore = (
     : 0;
 
   return (
-    recencyScore * 0.6 +
-    categoryScore * 0.35 +
-    categoryAffinityScore * 0.2 +
+    recencyScore * 0.55 +
+    categoryScore * 0.3 +
+    categoryAffinityScore * 0.18 +
+    topicAffinityScore * 0.16 +
+    entityAffinityScore * 0.14 +
     sourceAffinityScore * 0.08 +
-    importanceScore * 0.2 +
-    viewScore * 0.08 +
-    readScore * 0.15 +
+    scopeAffinityScore * 0.06 +
+    contentTypeAffinityScore * 0.04 +
+    importanceScore * 0.18 +
+    viewScore * 0.06 +
+    readScore * 0.12 +
     breakingBoost
   );
 };
@@ -331,11 +387,7 @@ export const pullFeed = async (
   const preferredSet = new Set(
     preferredCategories.map(normalizeKey).filter(Boolean),
   );
-  const maxCategoryAffinity = Math.max(
-    0,
-    ...Object.values(affinity.categories),
-  );
-  const maxSourceAffinity = Math.max(0, ...Object.values(affinity.sources));
+  const scoringNow = Date.now();
 
   const scoredList: any[] = [];
   let pages = 0;
@@ -385,13 +437,7 @@ export const pullFeed = async (
       scoredList.push({
         id: doc.id,
         ...data,
-        score: computeScore(
-          data,
-          preferredSet,
-          affinity,
-          maxCategoryAffinity,
-          maxSourceAffinity,
-        ),
+        score: computeScore(data, preferredSet, affinity, scoringNow),
       });
     }
 
@@ -402,21 +448,32 @@ export const pullFeed = async (
 
   scoredList.sort((a, b) => b.score - a.score);
 
-  // Source diversity: gently penalize repeated posts from the same channel
+  // Source diversity + story cluster deduplication
   const sourceCounts: Record<string, number> = {};
+  const clusterCounts: Record<string, number> = {};
   const diversified = scoredList.map((item) => {
     const srcKey = normalizeKey(
       item.channelSource && item.channelSource !== "unknown"
         ? item.channelSource
         : item.channelUsername,
     );
-    const seen = srcKey ? (sourceCounts[srcKey] ?? 0) : 0;
+    const seenSrc = srcKey ? (sourceCounts[srcKey] ?? 0) : 0;
     if (srcKey) {
-      sourceCounts[srcKey] = seen + 1;
+      sourceCounts[srcKey] = seenSrc + 1;
     }
+
+    const clusterKey = normalizeSlug(item.storyClusterId);
+    const seenCluster = clusterKey ? (clusterCounts[clusterKey] ?? 0) : 0;
+    if (clusterKey) {
+      clusterCounts[clusterKey] = seenCluster + 1;
+    }
+
     return {
       ...item,
-      score: item.score - seen * SOURCE_REPEAT_PENALTY,
+      score:
+        item.score -
+        seenSrc * SOURCE_REPEAT_PENALTY -
+        seenCluster * CLUSTER_REPEAT_PENALTY,
     };
   });
 

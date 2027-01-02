@@ -43,6 +43,8 @@ export const toggleSavedPost = async (post: any): Promise<boolean> => {
   await AsyncStorage.setItem(SAVED_KEY, JSON.stringify(next));
   if (!exists) {
     void recordPostEngagement(post, 2);
+  } else {
+    void recordPostEngagement(post, -0.35);
   }
   return !exists;
 };

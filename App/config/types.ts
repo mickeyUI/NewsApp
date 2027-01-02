@@ -1,3 +1,11 @@
+export type PostScope = 'local' | 'regional' | 'international';
+export type PostContentType =
+  | 'breaking'
+  | 'update'
+  | 'analysis'
+  | 'announcement'
+  | 'result';
+
 export type Post = {
   id: string;
   channelSource: string;
@@ -6,14 +14,32 @@ export type Post = {
   originalLanguage: 'am' | 'en';
   textAm: string;
   textEn: string;
-  category: 'Politics' | 'Business' | 'Sports' | 'Health' | 'Entertainment' | 'International' | 'Neutral';
+  summarizedText?: string;
+  category:
+    | 'Politics'
+    | 'Business'
+    | 'Sports'
+    | 'Health'
+    | 'Entertainment'
+    | 'International'
+    | 'Technology'
+    | 'Religion'
+    | 'Neutral';
+  topics?: string[];
+  entities?: string[];
+  scope?: PostScope;
+  contentType?: PostContentType;
+  storyClusterId?: string | null;
   importance: 1 | 2 | 3;
   isBreaking: boolean;
   viewCount: number;
+  views?: number;
+  read?: number;
   postedAt: string;
   scrapedAt: string;
   status: 'raw' | 'pending_review' | 'published';
   mediaUrl: string | null;
+  headerImage?: string | null;
   mediaType: 'photo' | 'document' | null;
   commentCount: number;
 };
@@ -32,7 +58,9 @@ export const CATEGORIES = [
   'Health',
   'Entertainment',
   'International',
-  'Neutral'
+  'Technology',
+  'Religion',
+  'Neutral',
 ] as const;
 
 export type Category = typeof CATEGORIES[number];

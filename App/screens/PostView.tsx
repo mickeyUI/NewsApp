@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  AppState,
   Image,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -35,6 +38,7 @@ import {
 import { isPostSaved, toggleSavedPost } from "../hooks/savedPosts";
 import {
   getPreferredLanguage,
+  recordPostDwellEngagement,
   recordPostEngagement,
   setPreferredLanguage,
 } from "../hooks/userPersonalization";
@@ -124,9 +128,48 @@ export default function PostView() {
   const [relatedPosts, setRelatedPosts] = useState<any[]>([]);
   const [relatedSameCategory, setRelatedSameCategory] = useState(false);
   const bookmarkScale = useRef(new Animated.Value(1)).current;
+  const loadedPostRef = useRef<any>(null);
+  const openedAtRef = useRef<number>(0);
+  const maxScrollRatioRef = useRef<number>(0);
+  const dwellRecordedRef = useRef<boolean>(false);
+
+  const flushDwell = () => {
+    if (dwellRecordedRef.current || !loadedPostRef.current || !openedAtRef.current) {
+      return;
+    }
+    dwellRecordedRef.current = true;
+    const dwellMs = Date.now() - openedAtRef.current;
+    void recordPostDwellEngagement(
+      loadedPostRef.current,
+      dwellMs,
+      maxScrollRatioRef.current,
+    );
+  };
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        flushDwell();
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent;
+    if (!contentSize.height || contentSize.height <= 0) return;
+    const ratio = (contentOffset.y + layoutMeasurement.height) / contentSize.height;
+    if (ratio > maxScrollRatioRef.current) {
+      maxScrollRatioRef.current = Math.min(1, Math.max(0, ratio));
+    }
+  };
 
   useEffect(() => {
     let alive = true;
+    loadedPostRef.current = null;
+    openedAtRef.current = 0;
+    maxScrollRatioRef.current = 0;
+    dwellRecordedRef.current = false;
     setLoading(true);
     setError(null);
     setRelatedPosts([]);
@@ -159,11 +202,14 @@ export default function PostView() {
               : fallbackLang;
 
         const fullPost = { id: postId, ...data };
+        loadedPostRef.current = fullPost;
+        openedAtRef.current = Date.now();
         setPost(fullPost);
         setLang(initialLang);
         setContent(initialLang === "en" ? english : amharic);
         setSaved(alreadySaved);
-        void recordPostEngagement(fullPost, 1);
+        // Light open signal; dwell/scroll depth adds the real engagement weight
+        void recordPostEngagement(fullPost, 0.25);
         void logArticleView(postId, data.category);
 
         // Fetch related stories non-blocking after the main article renders
@@ -191,6 +237,7 @@ export default function PostView() {
 
     return () => {
       alive = false;
+      flushDwell();
     };
   }, [postId]);
 
@@ -400,6 +447,8 @@ export default function PostView() {
         style={[styles.scroll, { backgroundColor: theme.background }]}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={400}
       >
         <FadeInView duration={260} offsetY={8}>
           <View style={styles.kickerRow}>

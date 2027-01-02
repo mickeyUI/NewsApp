@@ -32,6 +32,10 @@ import {
   searchPosts,
 } from "../hooks/fireStoreOperations";
 import { logSearchEvent } from "../hooks/analytics";
+import {
+  recordCategoryBrowse,
+  recordSearchIntent,
+} from "../hooks/userPersonalization";
 import { useTheme } from "../hooks/themeContext";
 import PostCard from "../components/PostCard";
 import { FeedSkeletonList } from "../components/SkeletonLoader";
@@ -125,6 +129,7 @@ export default function SearchScreen() {
 
   useEffect(() => {
     if (isBrowsingCategory) {
+      void recordCategoryBrowse(category);
       loadCategoryPosts(category);
     }
   }, [category, isBrowsingCategory, loadCategoryPosts]);
@@ -176,6 +181,9 @@ export default function SearchScreen() {
       if (requestRef.current !== requestId) return;
       setResults(found);
       setError(null);
+      if (found.length > 0) {
+        void recordSearchIntent(found);
+      }
       const refreshedPopular = await getPopularSearchSuggestions();
       if (requestRef.current === requestId) {
         setPopularTerms(refreshedPopular);

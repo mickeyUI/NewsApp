@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { Alert, Linking, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, Linking, StyleSheet, Text, View } from "react-native";
 import {
   createStaticNavigation,
   createNavigationContainerRef,
@@ -34,6 +34,10 @@ import { messaging } from "./config/firebaseConfig";
 import { getContext, NotificationProvider } from "./hooks/context";
 import { ThemeProvider, useTheme } from "./hooks/themeContext";
 import { logAuthEvent, logScreen } from "./hooks/analytics";
+import {
+  flushInterestProfileSync,
+  hydrateInterestProfileFromRemote,
+} from "./hooks/userPersonalization";
 import { tryCompleteEmailLinkSignIn } from "./hooks/emailLinkAuth";
 import { getAuthErrorMessage, navigateAfterAuth } from "./hooks/authRouting";
 import {
@@ -287,8 +291,18 @@ function AppContent() {
 
     checkInitialNotification();
 
+    void hydrateInterestProfileFromRemote();
+    const appStateSub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        void flushInterestProfileSync();
+      } else if (nextState === "active") {
+        void hydrateInterestProfileFromRemote();
+      }
+    });
+
     return () => {
       linkingSub.remove();
+      appStateSub.remove();
       unsubscribeForeground();
       unsubscribeOpened();
     };
