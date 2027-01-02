@@ -343,7 +343,7 @@ const computeScore = (
     categoryAffinityScore * 0.18 +
     topicAffinityScore * 0.16 +
     entityAffinityScore * 0.14 +
-    sourceAffinityScore * 0.08 +
+    sourceAffinityScore * 0.2 +
     scopeAffinityScore * 0.06 +
     contentTypeAffinityScore * 0.04 +
     importanceScore * 0.18 +
@@ -468,11 +468,19 @@ export const pullFeed = async (
       clusterCounts[clusterKey] = seenCluster + 1;
     }
 
+    // Soften repeat penalty for channels the user regularly reads so favorites
+    // can surface more often without monopolizing the entire feed
+    const srcAffinity = srcKey
+      ? Math.max(0, scoreAffinityBucket(affinity.sources, srcKey, 2.5, scoringNow))
+      : 0;
+    const effectiveSourcePenalty =
+      SOURCE_REPEAT_PENALTY * (1 - Math.min(0.6, srcAffinity * 0.6));
+
     return {
       ...item,
       score:
         item.score -
-        seenSrc * SOURCE_REPEAT_PENALTY -
+        seenSrc * effectiveSourcePenalty -
         seenCluster * CLUSTER_REPEAT_PENALTY,
     };
   });

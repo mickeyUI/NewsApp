@@ -424,7 +424,7 @@ export const recordPostEngagement = async (
       applyDeltaToBucket(
         current.sources,
         srcKey,
-        weight * 0.9,
+        weight,
         BUCKET_LIMITS.sources,
         now,
       );
