@@ -3,10 +3,8 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Modal,
   PermissionsAndroid,
   Platform,
-  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -17,30 +15,21 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { signOut } from "@react-native-firebase/auth";
-import {
-  doc,
-  getDoc,
-  serverTimestamp,
-  setDoc,
-} from "@react-native-firebase/firestore";
 import * as Notifications from "expo-notifications";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
   Bell,
   BellOff,
   Bookmark,
-  Check,
   ChevronRight,
   Globe,
   LogOut,
   Moon,
   Share2,
-  SlidersHorizontal,
   Sun,
   User,
-  X,
 } from "lucide-react-native";
-import { auth, db } from "../config/firebaseConfig";
+import { auth } from "../config/firebaseConfig";
 import { refreshPreferredCategories } from "../hooks/fireStoreOperations";
 import {
   clearLocalPersonalization,
@@ -54,19 +43,6 @@ import { useTheme } from "../hooks/themeContext";
 
 const APP_VERSION = "1.0.0";
 const SHARE_URL = "https://newsapp-9d962.firebaseapp.com";
-const MAX_TOPICS = 5;
-
-const AVAILABLE_TOPICS = [
-  "Politics",
-  "Business",
-  "Sports",
-  "Health",
-  "Entertainment",
-  "International",
-  "Neutral",
-  "Technology",
-  "Religion",
-];
 
 type ReadingLanguage = "am" | "en";
 type PermissionState = "checking" | "granted" | "denied";
@@ -92,11 +68,6 @@ const Profile = () => {
   const [name, setName] = useState("");
   const [language, setLanguage] = useState<ReadingLanguage>("am");
   const [savedCount, setSavedCount] = useState(0);
-  const [topics, setTopics] = useState<string[]>([]);
-  const [topicsLoaded, setTopicsLoaded] = useState(false);
-  const [topicsModalVisible, setTopicsModalVisible] = useState(false);
-  const [draftTopics, setDraftTopics] = useState<string[]>([]);
-  const [savingTopics, setSavingTopics] = useState(false);
   const [notificationStatus, setNotificationStatus] =
     useState<PermissionState>("checking");
   const [signingOut, setSigningOut] = useState(false);
@@ -121,31 +92,6 @@ const Profile = () => {
     }
   }, []);
 
-  const loadTopics = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) {
-      setTopics([]);
-      setTopicsLoaded(true);
-      return;
-    }
-
-    try {
-      const snapshot = await getDoc(doc(db, "users", user.uid));
-      const data = snapshot.exists() ? snapshot.data() : null;
-      const remotePrefs = Array.isArray(data?.preferences)
-        ? data.preferences.filter(
-            (item: unknown): item is string =>
-              typeof item === "string" && AVAILABLE_TOPICS.includes(item),
-          )
-        : [];
-      setTopics(remotePrefs);
-    } catch (error) {
-      console.warn("Failed to load followed topics:", error);
-    } finally {
-      setTopicsLoaded(true);
-    }
-  }, []);
-
   const refreshProfileStats = useCallback(async () => {
     const [savedPosts, storedLang] = await Promise.all([
       getSavedPosts(),
@@ -165,8 +111,7 @@ const Profile = () => {
       setEmail(user.email ?? "");
       setName(user.displayName ?? "");
     }
-    void loadTopics();
-  }, [loadTopics]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -179,68 +124,6 @@ const Profile = () => {
     if (next === language) return;
     setLanguage(next);
     await setPreferredLanguage(next);
-  };
-
-  const openTopicsModal = async () => {
-    setDraftTopics(topics);
-    setTopicsModalVisible(true);
-    if (!topicsLoaded) {
-      await loadTopics();
-    }
-  };
-
-  useEffect(() => {
-    if (topicsModalVisible && topicsLoaded && draftTopics.length === 0 && topics.length > 0) {
-      setDraftTopics(topics);
-    }
-  }, [draftTopics.length, topics, topicsLoaded, topicsModalVisible]);
-
-  const toggleDraftTopic = (topic: string) => {
-    setDraftTopics((prev) => {
-      if (prev.includes(topic)) {
-        return prev.filter((item) => item !== topic);
-      }
-      if (prev.length >= MAX_TOPICS) {
-        return prev;
-      }
-      return [...prev, topic];
-    });
-  };
-
-  const handleSaveTopics = async () => {
-    const user = auth.currentUser;
-    if (!user) {
-      Alert.alert("Session Expired", "Please sign in again to update topics.");
-      return;
-    }
-
-    if (draftTopics.length === 0) {
-      Alert.alert(
-        "Select Topics",
-        "Choose at least one topic to personalize your feed.",
-      );
-      return;
-    }
-
-    setSavingTopics(true);
-    try {
-      await setDoc(
-        doc(db, "users", user.uid),
-        {
-          preferences: draftTopics,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-      setTopics(draftTopics);
-      await refreshPreferredCategories();
-      setTopicsModalVisible(false);
-    } catch (error) {
-      console.error("Failed to save followed topics:", error);
-      Alert.alert("Error", "Could not save your topics. Please try again.");
-    } finally {
-      setSavingTopics(false);
-    }
   };
 
   const requestNotificationPermission = async () => {
@@ -425,13 +308,7 @@ const Profile = () => {
             />
           </View>
 
-          <View
-            style={[
-              styles.row,
-              styles.rowBorder,
-              { borderBottomColor: theme.divider },
-            ]}
-          >
+          <View style={styles.row}>
             <View style={styles.rowLeft}>
               <View
                 style={[styles.iconWrap, { backgroundColor: theme.accentSoft }]}
@@ -482,67 +359,6 @@ const Profile = () => {
               })}
             </View>
           </View>
-
-          <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => void openTopicsModal()}
-            style={styles.topicsRow}
-          >
-            <View style={styles.topicsHeader}>
-              <View style={styles.rowLeft}>
-                <View
-                  style={[
-                    styles.iconWrap,
-                    { backgroundColor: theme.accentSoft },
-                  ]}
-                >
-                  <SlidersHorizontal color={theme.accentText} size={18} />
-                </View>
-                <View>
-                  <Text style={[styles.rowLabel, { color: theme.text }]}>
-                    Followed topics
-                  </Text>
-                  <Text style={[styles.rowSub, { color: theme.textMuted }]}>
-                    {topicsLoaded
-                      ? `${topics.length} of ${MAX_TOPICS} selected`
-                      : "Loading topics..."}
-                  </Text>
-                </View>
-              </View>
-              <ChevronRight color={theme.textMuted} size={18} />
-            </View>
-
-            {topics.length > 0 ? (
-              <View style={styles.chipsWrap}>
-                {topics.map((topic) => (
-                  <View
-                    key={topic}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: theme.accentSoft,
-                        borderColor: theme.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.chipText, { color: theme.accentText }]}
-                    >
-                      {topic}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              topicsLoaded && (
-                <Text
-                  style={[styles.emptyTopicsHint, { color: theme.textSubtle }]}
-                >
-                  Tap to choose up to {MAX_TOPICS} topics for your feed
-                </Text>
-              )
-            )}
-          </TouchableOpacity>
         </View>
 
         <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>
@@ -709,123 +525,6 @@ const Profile = () => {
           ZenaOne v{APP_VERSION}
         </Text>
       </ScrollView>
-
-      <Modal
-        visible={topicsModalVisible}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setTopicsModalVisible(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setTopicsModalVisible(false)}
-          />
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: theme.card, borderColor: theme.border },
-            ]}
-          >
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={[styles.modalTitle, { color: theme.text }]}>
-                  Followed topics
-                </Text>
-                <Text style={[styles.modalSubtitle, { color: theme.textMuted }]}>
-                  Pick up to {MAX_TOPICS} topics ({draftTopics.length}/
-                  {MAX_TOPICS})
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setTopicsModalVisible(false)}
-                style={[
-                  styles.closeBtn,
-                  { backgroundColor: theme.surfaceAlt },
-                ]}
-              >
-                <X color={theme.text} size={18} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.modalTopicsGrid}>
-              {AVAILABLE_TOPICS.map((topic) => {
-                const selected = draftTopics.includes(topic);
-                const disabled = !selected && draftTopics.length >= MAX_TOPICS;
-                return (
-                  <TouchableOpacity
-                    key={topic}
-                    activeOpacity={0.75}
-                    disabled={disabled}
-                    onPress={() => toggleDraftTopic(topic)}
-                    style={[
-                      styles.topicOption,
-                      {
-                        backgroundColor: selected
-                          ? theme.accent
-                          : theme.surfaceAlt,
-                        borderColor: selected ? theme.accent : theme.border,
-                        opacity: disabled ? 0.45 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.topicOptionText,
-                        { color: selected ? "#FFFFFF" : theme.text },
-                      ]}
-                    >
-                      {topic}
-                    </Text>
-                    {selected && <Check color="#FFFFFF" size={14} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => setTopicsModalVisible(false)}
-                style={[
-                  styles.modalBtn,
-                  {
-                    backgroundColor: theme.surfaceAlt,
-                    borderColor: theme.border,
-                    borderWidth: 1,
-                  },
-                ]}
-              >
-                <Text style={[styles.modalBtnText, { color: theme.text }]}>
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                disabled={savingTopics || draftTopics.length === 0}
-                onPress={() => void handleSaveTopics()}
-                style={[
-                  styles.modalBtn,
-                  {
-                    backgroundColor:
-                      draftTopics.length === 0
-                        ? theme.primaryBtnDisabled
-                        : theme.accent,
-                  },
-                ]}
-              >
-                {savingTopics ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={[styles.modalBtnText, { color: "#FFFFFF" }]}>
-                    Save
-                  </Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 };
@@ -943,37 +642,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
   },
-  topicsRow: {
-    paddingHorizontal: 15,
-    paddingVertical: 14,
-  },
-  topicsHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  chipsWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 12,
-    marginLeft: 48,
-  },
-  chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  chipText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  emptyTopicsHint: {
-    marginTop: 10,
-    marginLeft: 48,
-    fontSize: 12,
-  },
   statusBadge: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -987,72 +655,5 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 12,
     marginTop: 4,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
-    justifyContent: "flex-end",
-  },
-  modalSheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderWidth: 1,
-    padding: 20,
-    paddingBottom: 32,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 18,
-  },
-  modalTitle: {
-    fontSize: 19,
-    fontWeight: "700",
-  },
-  modalSubtitle: {
-    fontSize: 13,
-    marginTop: 2,
-  },
-  closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  modalTopicsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginBottom: 22,
-  },
-  topicOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  topicOptionText: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  modalActions: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  modalBtn: {
-    flex: 1,
-    height: 46,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  modalBtnText: {
-    fontSize: 15,
-    fontWeight: "700",
   },
 });
